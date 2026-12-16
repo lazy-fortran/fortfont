@@ -37,7 +37,8 @@ program test_find
         root // "/data/fonts/sub", root // "/cache"]
     files = [character(len=len(root) + 32) :: root // "/data/fonts/outline.ttf", &
         root // "/data/fonts/sub/bitmap11.otb", root // "/data/fonts/sub/bitmap16.otb", &
-        root // "/data/fonts/colour.ttf", root // "/cache/fortfont-index.txt"]
+        root // "/data/fonts/colour.ttf", root // "/data/fonts/display.ttf", &
+        root // "/cache/fortfont-index.txt"]
     call clean()
     do k = 1, size(dirs)
         if (mkdir(trim(dirs(k)) // c_null_char, int(o'755', c_int)) /= 0) continue
@@ -48,6 +49,9 @@ program test_find
     call write_file(root // "/data/fonts/outline.ttf", outline_font(1000))
     call write_file(root // "/data/fonts/sub/bitmap11.otb", bitmap_font(11))
     call write_file(root // "/data/fonts/sub/bitmap16.otb", bitmap_font(16))
+    ! As Aptos Display: typographic family Maker Outline, style Display.
+    call write_file(root // "/data/fonts/display.ttf", outline_font(1000, "Maker Display", &
+        [character(16) :: "Maker Outline", "Display"]))
     call font_index_rebuild()
 
     call font_find("maker OUTLINE", "Regular", 0, path, face, matched)
@@ -59,6 +63,10 @@ program test_find
     call check(ends_with(path, "/bitmap11.otb"), "other strike of the asked size")
     call font_find("Maker Bitmap", "Regular", 13, path, face)
     call check(ends_with(path, "/bitmap11.otb"), "nearest strike otherwise")
+    call font_find("Maker Display", "Regular", 0, path, face)
+    call check(ends_with(path, "/display.ttf"), "family found by its legacy name")
+    call font_find("Maker Outline", "", 0, path, face)
+    call check(ends_with(path, "/outline.ttf"), "own family before a typographic family")
     call font_find("No Such Family", "Regular", 0, path, face)
     call check(len(path) == 0, "unknown family gives no path")
 

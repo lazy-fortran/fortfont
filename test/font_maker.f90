@@ -21,11 +21,13 @@ module font_maker
 
 contains
 
-    function outline_font(upem) result(font)
+    function outline_font(upem, legacy, typographic) result(font)
         !! Glyphs: A a triangle with a triangular hole, B a box, C a ring of
         !! quadratic curves, D a composite of B shifted and C, E empty; a
-        !! kerning pair A B.
+        !! kerning pair A B. Family Maker Outline, or `legacy` as name 1 with
+        !! `typographic` (family, style) as names 16 and 17.
         integer, intent(in) :: upem
+        character(*), intent(in), optional :: legacy, typographic(2)
         integer(int8), allocatable :: font(:)
         type(table_t) :: t(10)
         integer(int8), allocatable :: glyf(:), loca(:)
@@ -64,7 +66,12 @@ contains
             u16(0), u16(0), u16(1), u16(2), s16(-150 * f)])
         t(8) = table_t("loca", loca)
         t(9) = table_t("maxp", [u32(int(z'00010000')), u16(6), (u16(64), k = 1, 13)])
-        t(10) = table_t("name", names("Maker Outline", "Regular"))
+        if (present(legacy)) then
+            t(10) = table_t("name", names(legacy, "Regular", trim(typographic(1)), &
+                trim(typographic(2))))
+        else
+            t(10) = table_t("name", names("Maker Outline", "Regular"))
+        end if
         font = sfnt(t)
     end function outline_font
 
@@ -256,16 +263,33 @@ contains
             u16(0), u16(0)]
     end function cmap
 
-    function names(family, style) result(b)
+    function names(family, style, tfamily, tstyle) result(b)
+        !! Names 1 and 2, and 16 and 17 when given, in UTF-16BE (platform 3).
         character(*), intent(in) :: family, style
+        character(*), intent(in), optional :: tfamily, tstyle
         integer(int8), allocatable :: b(:), strings(:)
-        integer :: k
-        strings = [[(int(0, int8), int(iachar(family(k:k)), int8), k = 1, len(family))], &
-            [(int(0, int8), int(iachar(style(k:k)), int8), k = 1, len(style))]]
-        b = [u16(0), u16(2), u16(6 + 24), &
+        integer :: k, n
+        strings = [utf16(family), utf16(style)]
+        n = 2
+        if (present(tfamily)) then
+            strings = [strings, utf16(tfamily), utf16(tstyle)]
+            n = 4
+        end if
+        b = [u16(0), u16(n), u16(6 + 12 * n), &
             u16(3), u16(1), u16(1033), u16(1), u16(2 * len(family)), u16(0), &
-            u16(3), u16(1), u16(1033), u16(2), u16(2 * len(style)), u16(2 * len(family)), &
-            strings]
+            u16(3), u16(1), u16(1033), u16(2), u16(2 * len(style)), u16(2 * len(family))]
+        if (present(tfamily)) b = [b, &
+            u16(3), u16(1), u16(1033), u16(16), u16(2 * len(tfamily)), &
+            u16(2 * (len(family) + len(style))), &
+            u16(3), u16(1), u16(1033), u16(17), u16(2 * len(tstyle)), &
+            u16(2 * (len(family) + len(style) + len(tfamily)))]
+        b = [b, strings]
+    contains
+        function utf16(text) result(t)
+            character(*), intent(in) :: text
+            integer(int8), allocatable :: t(:)
+            t = [(int(0, int8), int(iachar(text(k:k)), int8), k = 1, len(text))]
+        end function utf16
     end function names
 
     function sfnt(tables) result(b)
