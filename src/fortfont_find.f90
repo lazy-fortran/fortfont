@@ -24,7 +24,7 @@ module fortfont_find
 
     type(font_entry_t), allocatable, save :: fonts(:)
     logical, save :: loaded = .false.
-    character(*), parameter :: CACHE_VERSION = "fortfont-index 2"
+    character(*), parameter :: CACHE_VERSION = "fortfont-index 3"
 
     interface
         type(c_ptr) function opendir(name) &
@@ -82,7 +82,8 @@ contains
     subroutine font_find(family, style, pixel_size, path, face, matched)
         !! The installed font of `family` (case-insensitive) closest to `style`
         !! (weight and slant), with a bitmap strike of `pixel_size` preferred
-        !! when given; `path` is empty when no font has this family.
+        !! when given; `path` is empty when no font has this family. Without a
+        !! pixel size only outline fonts qualify.
         !! "sans-serif" and "monospace" name the system's default families.
         character(*), intent(in) :: family, style
         integer, intent(in) :: pixel_size
@@ -122,6 +123,8 @@ contains
             do k = 1, size(fonts)
                 if (lower(fonts(k)%family) /= lower(name) .and. &
                     lower(fonts(k)%legacy) /= lower(name)) cycle
+                ! a request for any size needs a scalable font, not monochrome bitmaps
+                if (pixel_size == 0 .and. .not. fonts(k)%outlines) cycle
                 score = abs(fonts(k)%weight - want_weight)
                 if (lower(fonts(k)%legacy) /= lower(name)) score = score + 2
                 if (fonts(k)%italic .neqv. want_italic) score = score + 1000
@@ -427,7 +430,8 @@ contains
                 case ("CBLC")
                     cblc_off = offset
                 case ("glyf", "CFF ", "CFF2")
-                    glyf_off = offset
+                    ! bitmap fonts such as chicago95's .otb carry an empty glyf
+                    if (length > 0) glyf_off = offset
                 end select
             end do
             if (name_off == 0 .or. name_len <= 0 .or. name_off + name_len > file_size) return
@@ -449,7 +453,8 @@ contains
             allocate (e%ppems(0))
             loc_off = max(eblc_off, cblc_off)
             if (loc_off > 0) e%ppems = strike_sizes(u, loc_off)
-            e%outlines = glyf_off > 0
+            ! scalable: outlines, or colour bitmaps, which are drawn scaled
+            e%outlines = glyf_off > 0 .or. cblc_off > 0
             e%path = path
             e%face = face
             e%size = file_size
