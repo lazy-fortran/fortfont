@@ -1,10 +1,11 @@
 program test_find
     !! Font discovery over a font folder written here: families case-insensitively,
     !! bitmap strikes of the asked size before the nearest, unknown families empty,
-    !! the cache reused and refreshed when a file appears.
+    !! office families by their metric-compatible substitutes, the cache reused
+    !! and refreshed when a file appears.
     use iso_c_binding, only: c_int, c_char, c_null_char
     use iso_fortran_env, only: int8
-    use fortfont_find, only: font_find, font_index_rebuild
+    use fortfont_find, only: font_find, font_index_rebuild, font_substitutes, font_find_office
     use font_maker, only: outline_font, bitmap_font, colour_font
     implicit none
     interface
@@ -38,7 +39,7 @@ program test_find
     files = [character(len=len(root) + 32) :: root // "/data/fonts/outline.ttf", &
         root // "/data/fonts/sub/bitmap11.otb", root // "/data/fonts/sub/bitmap16.otb", &
         root // "/data/fonts/colour.ttf", root // "/data/fonts/display.ttf", &
-        root // "/data/fonts/sub/bitmap20.otb", &
+        root // "/data/fonts/sub/bitmap20.otb", root // "/data/fonts/carlito.ttf", &
         root // "/cache/fortfont-index.txt"]
     call clean()
     do k = 1, size(dirs)
@@ -55,6 +56,7 @@ program test_find
     ! As Aptos Display: typographic family Maker Outline, style Display.
     call write_file(root // "/data/fonts/display.ttf", outline_font(1000, "Maker Display", &
         [character(16) :: "Maker Outline", "Display"]))
+    call write_file(root // "/data/fonts/carlito.ttf", outline_font(1000, "Carlito"))
     call font_index_rebuild()
 
     call font_find("maker OUTLINE", "Regular", 0, path, face, matched)
@@ -76,6 +78,16 @@ program test_find
     call check(len(path) == 0, "no bitmap-only font for a request of any size")
     call font_find("No Such Family", "Regular", 0, path, face)
     call check(len(path) == 0, "unknown family gives no path")
+
+    ! Office families: their own font, else a metric-compatible one, else none here
+    call check(all(font_substitutes("Segoe UI") == [character(24) :: "Selawik", "Liberation Sans"]) .and. &
+        size(font_substitutes("Maker Outline")) == 0, "office substitutes in order")
+    call font_find_office("Calibri", "Regular", path, face, matched)
+    call check(ends_with(path, "/carlito.ttf") .and. matched == "Carlito", "Carlito for Calibri")
+    call font_find_office("Maker Outline", "Regular", path, face, matched)
+    call check(ends_with(path, "/outline.ttf") .and. matched == "Maker Outline", "an installed family itself")
+    call font_find_office("No Such Office Font", "Regular", path, face, matched)
+    call check(len(path) == 0 .and. matched == "", "no font where the fallback is missing too")
 
     ! A new file appears: the cache is refreshed for it, the rest reused.
     call write_file(root // "/data/fonts/colour.ttf", colour_font(20))

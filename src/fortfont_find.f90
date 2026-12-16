@@ -9,7 +9,7 @@ module fortfont_find
     use iso_fortran_env, only: int8, int64
     implicit none
     private
-    public :: font_entry_t, font_find, font_index, font_index_rebuild
+    public :: font_entry_t, font_find, font_index, font_index_rebuild, font_substitutes, font_find_office
 
     type :: font_entry_t
         ! `family` is the typographic family (name 16, else 1), `legacy` the
@@ -142,6 +142,60 @@ contains
             end do
         end subroutine best
     end subroutine font_find
+
+    function font_substitutes(family) result(list)
+        !! Installed families that stand in for an office family missing on
+        !! the system, metric-compatible ones first (Carlito for Calibri,
+        !! Caladea for Cambria, Selawik for Segoe UI, Liberation for Arial,
+        !! Times New Roman and Courier New); none for other families.
+        character(*), intent(in) :: family
+        character(len=24), allocatable :: list(:)
+        select case (lower(trim(family)))
+        case ("calibri", "calibri light", "aptos", "aptos display")
+            list = [character(len=24) :: "Carlito"]
+        case ("cambria", "cambria math")
+            list = [character(len=24) :: "Caladea"]
+        case ("segoe ui", "segoe ui light", "segoe ui semibold")
+            list = [character(len=24) :: "Selawik", "Liberation Sans"]
+        case ("arial", "helvetica", "tahoma", "verdana")
+            list = [character(len=24) :: "Liberation Sans"]
+        case ("times new roman", "times", "georgia", "garamond", "book antiqua")
+            list = [character(len=24) :: "Liberation Serif"]
+        case ("courier new", "courier", "consolas", "lucida console")
+            list = [character(len=24) :: "Liberation Mono"]
+        case default
+            allocate (list(0))
+        end select
+    end function font_substitutes
+
+    subroutine font_find_office(family, style, path, face, used)
+        !! The font that draws office `family`: the family itself where it is
+        !! installed, else its first installed substitute, else the default
+        !! sans-serif or monospace family; `used` names the family found
+        !! ("" with an empty `path` when no font is installed at all).
+        character(*), intent(in) :: family, style
+        character(len=:), allocatable, intent(out) :: path, used
+        integer, intent(out) :: face
+        character(len=24), allocatable :: subs(:)
+        character(len=:), allocatable :: generic
+        integer :: k
+        used = family
+        call font_find(family, style, 0, path, face)
+        if (len(path) > 0) return
+        subs = font_substitutes(family)
+        do k = 1, size(subs)
+            used = trim(subs(k))
+            call font_find(used, style, 0, path, face)
+            if (len(path) > 0) return
+        end do
+        generic = "sans-serif"
+        if (index(lower(family), "mono") > 0 .or. index(lower(family), "courier") > 0 .or. &
+            index(lower(family), "consol") > 0) generic = "monospace"
+        used = generic
+        call font_find(generic, style, 0, path, face)
+        if (len(path) == 0) call font_find(generic, "", 0, path, face)
+        if (len(path) == 0) used = ""
+    end subroutine font_find_office
 
     subroutine style_wanted(style, weight, italic)
         character(*), intent(in) :: style
