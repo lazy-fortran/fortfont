@@ -19,7 +19,7 @@ jobs:
   check:
     # The job name is the check context the main ruleset requires.
     runs-on: ubuntu-latest
-    container: gcc:16
+    container: public.ecr.aws/docker/library/gcc:16
     timeout-minutes: 15
     env:
       FPM_VERSION: 0.13.0
