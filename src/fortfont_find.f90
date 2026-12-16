@@ -12,7 +12,10 @@ module fortfont_find
     public :: font_entry_t, font_find, font_index, font_index_rebuild
 
     type :: font_entry_t
-        character(len=:), allocatable :: path, family, style
+        ! `family` is the typographic family (name 16, else 1), `legacy` the
+        ! family of name 1, which Word names and which groups only regular,
+        ! bold and italic (Aptos Display has family Aptos, legacy Aptos Display).
+        character(len=:), allocatable :: path, family, style, legacy
         integer :: face = 0, weight = 400, size = 0
         logical :: italic = .false.
         integer, allocatable :: ppems(:) ! bitmap strike sizes; empty for outline fonts
@@ -21,7 +24,7 @@ module fortfont_find
 
     type(font_entry_t), allocatable, save :: fonts(:)
     logical, save :: loaded = .false.
-    character(*), parameter :: CACHE_VERSION = "fortfont-index 1"
+    character(*), parameter :: CACHE_VERSION = "fortfont-index 2"
 
     interface
         type(c_ptr) function opendir(name) &
@@ -117,8 +120,10 @@ contains
             call style_wanted(style, want_weight, want_italic)
             top = huge(1)
             do k = 1, size(fonts)
-                if (lower(fonts(k)%family) /= lower(name)) cycle
+                if (lower(fonts(k)%family) /= lower(name) .and. &
+                    lower(fonts(k)%legacy) /= lower(name)) cycle
                 score = abs(fonts(k)%weight - want_weight)
+                if (lower(fonts(k)%legacy) /= lower(name)) score = score + 2
                 if (fonts(k)%italic .neqv. want_italic) score = score + 1000
                 if (lower(fonts(k)%style) /= lower(trim(style))) score = score + 1
                 if (pixel_size > 0 .and. size(fonts(k)%ppems) > 0) then
@@ -429,8 +434,9 @@ contains
             allocate (blob(name_len))
             read (u, pos=name_off + 1, iostat=ios2) blob
             if (ios2 /= 0) return
+            e%legacy = name_record(blob, 1)
             e%family = name_record(blob, 16)
-            if (len(e%family) == 0) e%family = name_record(blob, 1)
+            if (len(e%family) == 0) e%family = e%legacy
             e%style = name_record(blob, 17)
             if (len(e%style) == 0) e%style = name_record(blob, 2)
             if (len(e%family) == 0) return
@@ -551,7 +557,8 @@ contains
         do
             read (u, '(a)', iostat=ios) line
             if (ios /= 0) exit
-            ! path TAB face TAB size TAB weight TAB italic TAB outlines TAB family TAB style TAB ppems
+            ! path TAB face TAB size TAB weight TAB italic TAB outlines TAB family TAB style
+            ! TAB legacy TAB ppems
             rest = trim(line)
             e%path = next_field(rest)
             ios = 0
@@ -568,6 +575,7 @@ contains
             e%outlines = f(5) /= 0
             e%family = next_field(rest)
             e%style = next_field(rest)
+            e%legacy = next_field(rest)
             n = count_commas(rest)
             if (allocated(e%ppems)) deallocate (e%ppems)
             allocate (e%ppems(n))
@@ -599,7 +607,7 @@ contains
                 line = e%path // achar(9) // itoa(e%face) // achar(9) // itoa(e%size) // &
                     achar(9) // itoa(e%weight) // achar(9) // itoa(merge(1, 0, e%italic)) // &
                     achar(9) // itoa(merge(1, 0, e%outlines)) // achar(9) // e%family // &
-                    achar(9) // e%style // achar(9)
+                    achar(9) // e%style // achar(9) // e%legacy // achar(9)
                 do j = 1, size(e%ppems)
                     write (num, '(i0)') e%ppems(j)
                     line = line // trim(num) // ","
