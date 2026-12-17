@@ -16,6 +16,8 @@ module fortfont_find
         ! family of name 1, which Word names and which groups only regular,
         ! bold and italic (Aptos Display has family Aptos, legacy Aptos Display).
         character(len=:), allocatable :: path, family, style, legacy
+        ! family and legacy family in lower case, to compare names fast
+        character(len=:), allocatable :: lfamily, llegacy
         integer :: face = 0, weight = 400, size = 0
         logical :: italic = .false.
         integer, allocatable :: ppems(:) ! bitmap strike sizes; empty for outline fonts
@@ -24,6 +26,14 @@ module fortfont_find
 
     type(font_entry_t), allocatable, save :: fonts(:)
     logical, save :: loaded = .false.
+
+    ! lookups answered before: layouts ask for the same few fonts many times
+    type :: answer_t
+        character(len=:), allocatable :: family, style, path, matched
+        integer :: pixel_size = 0, face = 0
+    end type answer_t
+    type(answer_t), allocatable, save :: answers(:)
+    integer, save :: n_answers = 0
     character(*), parameter :: CACHE_VERSION = "fortfont-index 3"
 
     interface
@@ -95,10 +105,34 @@ contains
         character(*), parameter :: MONO(6) = [character(16) :: "Noto Sans Mono", &
             "DejaVu Sans Mono", "Liberation Mono", "Cascadia Mono", "Menlo", "Consolas"]
         integer :: k
+        type(answer_t), allocatable :: grown(:)
+        character(len=:), allocatable :: found
         path = ""
         face = 0
+        found = ""
         if (present(matched)) matched = ""
         call font_index()
+        do k = 1, n_answers
+            if (answers(k)%pixel_size /= pixel_size) cycle
+            if (answers(k)%family /= family .or. answers(k)%style /= style) cycle
+            path = answers(k)%path
+            face = answers(k)%face
+            if (present(matched)) matched = answers(k)%matched
+            return
+        end do
+        call lookup()
+        if (present(matched)) matched = found
+        if (.not. allocated(answers)) allocate (answers(32))
+        if (n_answers == size(answers)) then
+            allocate (grown(2 * n_answers))
+            grown(1:n_answers) = answers(1:n_answers)
+            call move_alloc(grown, answers)
+        end if
+        n_answers = n_answers + 1
+        answers(n_answers) = answer_t(family=family, style=style, path=path, matched=found, &
+            pixel_size=pixel_size, face=face)
+    contains
+        subroutine lookup()
         select case (lower(trim(family)))
         case ("sans-serif", "sans")
             do k = 1, size(SANS)
@@ -113,20 +147,26 @@ contains
         case default
             call best(trim(family))
         end select
-    contains
+        end subroutine lookup
+
         subroutine best(name)
             character(*), intent(in) :: name
             integer :: k, score, top, want_weight
             logical :: want_italic
+            character(len=:), allocatable :: key
             call style_wanted(style, want_weight, want_italic)
+            key = lower(name)
             top = huge(1)
             do k = 1, size(fonts)
-                if (lower(fonts(k)%family) /= lower(name) .and. &
-                    lower(fonts(k)%legacy) /= lower(name)) cycle
+                if (.not. allocated(fonts(k)%lfamily)) then
+                    fonts(k)%lfamily = lower(fonts(k)%family)
+                    fonts(k)%llegacy = lower(fonts(k)%legacy)
+                end if
+                if (fonts(k)%lfamily /= key .and. fonts(k)%llegacy /= key) cycle
                 ! a request for any size needs a scalable font, not monochrome bitmaps
                 if (pixel_size == 0 .and. .not. fonts(k)%outlines) cycle
                 score = abs(fonts(k)%weight - want_weight)
-                if (lower(fonts(k)%legacy) /= lower(name)) score = score + 2
+                if (fonts(k)%llegacy /= key) score = score + 2
                 if (fonts(k)%italic .neqv. want_italic) score = score + 1000
                 if (lower(fonts(k)%style) /= lower(trim(style))) score = score + 1
                 if (pixel_size > 0 .and. size(fonts(k)%ppems) > 0) then
@@ -137,7 +177,7 @@ contains
                     top = score
                     path = fonts(k)%path
                     face = fonts(k)%face
-                    if (present(matched)) matched = fonts(k)%family
+                    found = fonts(k)%family
                 end if
             end do
         end subroutine best
@@ -315,6 +355,7 @@ contains
         open (newunit=u, file=cache, status="old", iostat=ios)
         if (ios == 0) close (u, status="delete")
         loaded = .false.
+        n_answers = 0
         call font_index()
     end subroutine font_index_rebuild
 
