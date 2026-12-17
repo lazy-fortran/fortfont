@@ -86,6 +86,8 @@ program test_find
         .and. all(font_substitutes("宋体") == font_substitutes("SimSun")) .and. &
         all(font_substitutes("MS Gothic") == [character(24) :: "Noto Sans CJK JP", "Noto Serif CJK JP"]), &
         "Chinese and Japanese fonts by Noto CJK")
+    call check(all(font_substitutes("Book Antiqua") == [character(24) :: "P052", "TeX Gyre Pagella"]), &
+        "Book Antiqua by the Palatino clones")
     call font_find_office("Calibri", "Regular", path, face, matched)
     call check(ends_with(path, "/carlito.ttf") .and. matched == "Carlito", "Carlito for Calibri")
     call font_find_office("Maker Outline", "Regular", path, face, matched)
