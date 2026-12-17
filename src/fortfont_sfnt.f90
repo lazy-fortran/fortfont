@@ -40,6 +40,8 @@ module fortfont_sfnt
         ! OS/2 ulCodePageRange1, the code pages the font serves (bit 17
         ! Japanese, 18 and 20 Chinese, 19 and 21 Korean), 0 without
         integer :: code_pages = 0
+        ! OS/2 USE_TYPO_METRICS: the typographic metrics are the line's
+        logical :: typo_metrics = .false.
         logical :: italic = .false., outlines = .false.
         character(len=:), allocatable :: family, style
         type(strike_t), allocatable :: strikes(:)
@@ -112,6 +114,7 @@ contains
             flags = tt_ushort(data, font%os2 + 62)
             font%italic = iand(flags, 1) /= 0
             ! USE_TYPO_METRICS, or hhea without metrics: the typographic ones.
+            font%typo_metrics = iand(flags, 128) /= 0
             if (iand(flags, 128) /= 0 .or. (font%ascender == 0 .and. font%descender == 0)) then
                 font%ascender = tt_short(data, font%os2 + 68)
                 font%descender = tt_short(data, font%os2 + 70)
