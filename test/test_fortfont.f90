@@ -116,6 +116,7 @@ contains
         call check(font_open(font, outline_font(1000), 12), "outline font opens for its OS/2 metrics")
         call check(font%sfnt%win_ascent == 800 .and. font%sfnt%win_descent == 200, &
             "Windows ascent and descent from OS/2")
+        call check(font%sfnt%code_pages == 1, "code pages from OS/2: Latin 1")
     end subroutine check_win_metrics
 
     subroutine compare_outlines(name, data, px, codepoints, kern)
