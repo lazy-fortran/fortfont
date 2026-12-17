@@ -88,6 +88,9 @@ program test_find
         "Chinese and Japanese fonts by Noto CJK")
     call check(all(font_substitutes("Book Antiqua") == [character(24) :: "P052", "TeX Gyre Pagella"]), &
         "Book Antiqua by the Palatino clones")
+    call check(all(font_substitutes("Helvetica") == [character(24) :: "Arial", "Liberation Sans", &
+        "Nimbus Sans"]) .and. all(font_substitutes("Carlito") == [character(24) :: "Calibri"]), &
+        "Helvetica by Arial as on Windows, Carlito by Calibri")
     call font_find_office("Calibri", "Regular", path, face, matched)
     call check(ends_with(path, "/carlito.ttf") .and. matched == "Carlito", "Carlito for Calibri")
     call font_find_office("Maker Outline", "Regular", path, face, matched)
