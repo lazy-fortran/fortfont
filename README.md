@@ -29,6 +29,12 @@ end if
   bitmap fonts) and colour glyphs (CBLC/CBDT, PNG through
   [fortimg](https://github.com/lazy-fortran/fortimg)).
 - Collections (`.ttc`), kerning (`kern` table), names and weights.
+- Math fonts (`MATH` table, module `fortfont_math` for the constant names):
+  the constants that place fractions, scripts, radicals and limits, and per
+  glyph the italic correction, accent attachment, cut-in kerns, size variants
+  and the parts that build a delimiter or arrow of any size. Glyphs by index
+  (`font_glyph_index`, `font_glyph_at`, `font_glyph_extents`) reach the
+  unencoded variants and parts.
 - `font_find`: the font folders of the user and the system (or the folders in
   `FORTFONT_PATH`, separated by `:`) are scanned once,
   reading only the headers of each file; families match case-insensitively,
@@ -51,5 +57,8 @@ only): metrics, advances, kerning and glyph boxes equal, bitmap and colour
 glyphs equal, outline coverage within 24 of 255. The system's DejaVu Sans and
 DejaVu Sans Mono are compared as well, unhinted and hinted, and where installed
 chicago95's bitmap fonts and hinted More Perfect DOS VGA, Liberation Sans and
-Mono, Times New Roman and Roboto. Font discovery runs on a font folder the
+Mono, Times New Roman and Roboto. The `MATH` tables of Latin Modern Math,
+Noto Sans Math and DejaVu Math TeX Gyre, where installed, equal HarfBuzz's
+(`libharfbuzz.so.0`, opened at run time, test only) for every constant and
+glyph, and so do the glyphs' ink boxes. Font discovery runs on a font folder the
 test writes.
