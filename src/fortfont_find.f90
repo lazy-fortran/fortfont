@@ -147,7 +147,9 @@ contains
         !! Installed families that stand in for an office family missing on
         !! the system, metric-compatible ones first (Carlito for Calibri,
         !! Caladea for Cambria, Selawik for Segoe UI, Liberation for Arial,
-        !! Times New Roman and Courier New, Noto CJK for the Chinese, Japanese
+        !! Times New Roman and Courier New, the URW clones for Book Antiqua
+        !! (Palatino), Century Schoolbook and Century Gothic (Avant Garde),
+        !! Noto CJK for the Chinese, Japanese
         !! and Korean fonts of Windows and macOS, whose ideographs are as wide);
         !! none for other families.
         character(*), intent(in) :: family
@@ -159,10 +161,20 @@ contains
             list = [character(len=24) :: "Caladea"]
         case ("segoe ui", "segoe ui light", "segoe ui semibold")
             list = [character(len=24) :: "Selawik", "Liberation Sans"]
-        case ("arial", "helvetica", "tahoma", "verdana")
-            list = [character(len=24) :: "Liberation Sans"]
-        case ("times new roman", "times", "georgia", "garamond", "book antiqua")
+        case ("arial", "arialmt", "arial unicode ms", "helvetica", "tahoma", "verdana")
+            list = [character(len=24) :: "Liberation Sans", "Nimbus Sans"]
+        case ("arial narrow", "helvetica narrow")
+            list = [character(len=24) :: "Liberation Sans Narrow", "Nimbus Sans Narrow"]
+        case ("times new roman", "timesnewromanpsmt", "times", "georgia", "garamond")
             list = [character(len=24) :: "Liberation Serif"]
+        case ("book antiqua", "palatino linotype", "palatino")
+            list = [character(len=24) :: "P052", "TeX Gyre Pagella"]
+        case ("century schoolbook", "century", "new century schoolbook")
+            list = [character(len=24) :: "C059", "TeX Gyre Schola"]
+        case ("century gothic", "avant garde", "itc avant garde gothic")
+            list = [character(len=24) :: "URW Gothic", "TeX Gyre Adventor"]
+        case ("monotype corsiva", "zapf chancery", "itc zapf chancery")
+            list = [character(len=24) :: "Z003", "TeX Gyre Chorus"]
         case ("courier new", "courier", "consolas", "lucida console")
             list = [character(len=24) :: "Liberation Mono"]
         case ("simsun", "nsimsun", "simsun-extb", "宋体", "新宋体", "simfang", "fangsong", "仿宋", &
