@@ -37,6 +37,9 @@ module fortfont_sfnt
         ! OS/2 usWinAscent and usWinDescent, font units (0 without OS/2):
         ! where Windows and Word put the baseline in a line
         integer :: win_ascent = 0, win_descent = 0
+        ! OS/2 ulCodePageRange1, the code pages the font serves (bit 17
+        ! Japanese, 18 and 20 Chinese, 19 and 21 Korean), 0 without
+        integer :: code_pages = 0
         logical :: italic = .false., outlines = .false.
         character(len=:), allocatable :: family, style
         type(strike_t), allocatable :: strikes(:)
@@ -104,6 +107,7 @@ contains
         if (font%os2 > 0) then
             font%win_ascent = tt_ushort(data, font%os2 + 74)
             font%win_descent = tt_ushort(data, font%os2 + 76)
+            if (tt_ushort(data, font%os2) >= 1) font%code_pages = tt_ulong(data, font%os2 + 78)
             font%weight = tt_ushort(data, font%os2 + 4)
             flags = tt_ushort(data, font%os2 + 62)
             font%italic = iand(flags, 1) /= 0
