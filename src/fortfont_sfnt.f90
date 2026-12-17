@@ -43,6 +43,9 @@ module fortfont_sfnt
         integer :: code_pages = 0
         ! OS/2 USE_TYPO_METRICS: the typographic metrics are the line's
         logical :: typo_metrics = .false.
+        ! only a symbol character map (3, 0): characters 32 to 255 are found
+        ! at U+F020 to U+F0FF, as Windows maps them
+        logical :: symbol = .false.
         logical :: italic = .false., outlines = .false.
         character(len=:), allocatable :: family, style
         type(strike_t), allocatable :: strikes(:)
@@ -70,7 +73,7 @@ contains
         type(sfnt_t), intent(out) :: font
         integer(int8), intent(in) :: data(:)
         integer, intent(in), optional :: face
-        integer :: index, k, enc, n, fmt, platform, encoding, off, flags
+        integer :: index, k, enc, n, fmt, platform, encoding, off, flags, symbol_map
         ok = .false.
         index = 0
         if (present(face)) index = face
@@ -130,6 +133,7 @@ contains
         ! A Unicode character map: format 4 or 12 of platform 3 (1 or 10) or 0.
         n = tt_ushort(data, font%cmap + 2)
         enc = 0
+        symbol_map = 0
         do k = 0, n - 1
             platform = tt_ushort(data, font%cmap + 4 + 8 * k)
             encoding = tt_ushort(data, font%cmap + 6 + 8 * k)
@@ -142,7 +146,14 @@ contains
             if ((platform == 3 .and. encoding == 1) .or. platform == 0) then
                 if (enc == 0 .or. fmt == 12) enc = off
             end if
+            ! a symbol font (Symbol, Wingdings): its characters at U+F020 to
+            ! U+F0FF, used when there is no Unicode map
+            if (platform == 3 .and. encoding == 0 .and. symbol_map == 0) symbol_map = off
         end do
+        if (enc == 0 .and. symbol_map > 0) then
+            enc = symbol_map
+            font%symbol = .true.
+        end if
         if (enc == 0) return
         font%cmap = enc
         call read_names(font)
@@ -174,6 +185,8 @@ contains
         type(sfnt_t), intent(in) :: font
         integer, intent(in) :: codepoint
         g = tt_find_glyph_index(font%data, font%cmap, codepoint)
+        if (g == 0 .and. font%symbol .and. codepoint >= 32 .and. codepoint <= 255) &
+            g = tt_find_glyph_index(font%data, font%cmap, codepoint + 61440)
     end function sfnt_glyph
 
     subroutine sfnt_advance(font, g, advance, lsb)
