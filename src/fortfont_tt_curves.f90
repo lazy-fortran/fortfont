@@ -4,8 +4,8 @@ module fortfont_tt_curves
     !! line segments suitable for rasterization. Fortran port of
     !! stbtt_FlattenCurves and related functions from stb_truetype.h
     !! lines 3547-3693.
-    use fortfont_tt_outlines, only: tt_vertex_t, TT_VMOVE, TT_VLINE, TT_VCURVE
-    use, intrinsic :: iso_fortran_env, only: dp => real64
+    use fortfont_tt_outlines, only: tt_vertex_t, TT_VMOVE, TT_VLINE, TT_VCURVE, TT_VCUBIC
+    use, intrinsic :: iso_fortran_env, only: dp => real64, int64
     implicit none
 
     private
@@ -96,6 +96,59 @@ contains
         end if
     end subroutine tesselate_cubic
 
+    subroutine tesselate_cubic_ft(fill, points, num_points, &
+            x0, y0, x1, y1, x2, y2, x3, y3, half_pixel, depth)
+        !! A cubic Bezier halved as FreeType's smooth rasteriser halves it
+        !! (ftgrays.c, gray_render_cubic and gray_split_cubic): in integers of
+        !! a quarter of the outline's unit, rounding down, until the control
+        !! points lie within half a pixel of the chord's trisection points.
+        logical, intent(in) :: fill
+        type(tt_point_t), intent(inout) :: points(:)
+        integer, intent(inout) :: num_points
+        real(dp), intent(in) :: x0, y0, x1, y1, x2, y2, x3, y3, half_pixel
+        integer, intent(in) :: depth
+        integer(int64) :: ax(0:3 * MAX_RECURSION_DEPTH + 6), ay(0:3 * MAX_RECURSION_DEPTH + 6), lim
+        integer :: top
+        ! arc(0) is the end, arc(3) the start, as in FreeType's stack
+        ax(0:3) = [nint(4 * x3, int64), nint(4 * x2, int64), nint(4 * x1, int64), nint(4 * x0, int64)]
+        ay(0:3) = [nint(4 * y3, int64), nint(4 * y2, int64), nint(4 * y1, int64), nint(4 * y0, int64)]
+        lim = nint(4 * half_pixel, int64)
+        top = 0
+        do
+            if (top < 3 * (MAX_RECURSION_DEPTH - depth) .and. &
+                (abs(2 * ax(top) - 3 * ax(top + 1) + ax(top + 3)) > lim .or. &
+                abs(2 * ay(top) - 3 * ay(top + 1) + ay(top + 3)) > lim .or. &
+                abs(ax(top) - 3 * ax(top + 2) + 2 * ax(top + 3)) > lim .or. &
+                abs(ay(top) - 3 * ay(top + 2) + 2 * ay(top + 3)) > lim)) then
+                call split(ax, top)
+                call split(ay, top)
+                top = top + 3
+                cycle
+            end if
+            num_points = num_points + 1
+            if (fill) points(num_points) = tt_point_t(real(ax(top), dp) / 4, real(ay(top), dp) / 4)
+            if (top == 0) exit
+            top = top - 3
+        end do
+    contains
+        subroutine split(b, k)
+            integer(int64), intent(inout) :: b(0:)
+            integer, intent(in) :: k
+            integer(int64) :: a, bb, c
+            b(k + 6) = b(k + 3)
+            a = b(k) + b(k + 1)
+            bb = b(k + 1) + b(k + 2)
+            c = b(k + 2) + b(k + 3)
+            b(k + 5) = shifta(c, 1)
+            c = c + bb
+            b(k + 4) = shifta(c, 2)
+            b(k + 1) = shifta(a, 1)
+            a = a + bb
+            b(k + 2) = shifta(a, 2)
+            b(k + 3) = shifta(a + c, 3)
+        end subroutine split
+    end subroutine tesselate_cubic_ft
+
     subroutine tt_flatten_curves(vertices, num_verts, objspace_flatness, &
             points, contour_lengths, num_contours)
         !! Convert glyph vertex array to flattened point arrays with contour info.
@@ -169,6 +222,22 @@ contains
                             real(vertices(i)%x, dp), &
                             real(vertices(i)%y, dp), &
                             flatness_sq, 0)
+                    end if
+                    x = real(vertices(i)%x, dp)
+                    y = real(vertices(i)%y, dp)
+
+                case (TT_VCUBIC)
+                    ! objspace_flatness is a sixteenth of a pixel
+                    if (fill) then
+                        call tesselate_cubic_ft(.true., points, num_points, x, y, &
+                            real(vertices(i)%cx, dp), real(vertices(i)%cy, dp), &
+                            real(vertices(i)%cx1, dp), real(vertices(i)%cy1, dp), &
+                            real(vertices(i)%x, dp), real(vertices(i)%y, dp), 8.0_dp * objspace_flatness, 0)
+                    else
+                        call tesselate_cubic_ft(.false., dummy_points, num_points, x, y, &
+                            real(vertices(i)%cx, dp), real(vertices(i)%cy, dp), &
+                            real(vertices(i)%cx1, dp), real(vertices(i)%cy1, dp), &
+                            real(vertices(i)%x, dp), real(vertices(i)%y, dp), 8.0_dp * objspace_flatness, 0)
                     end if
                     x = real(vertices(i)%x, dp)
                     y = real(vertices(i)%y, dp)

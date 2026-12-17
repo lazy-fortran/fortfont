@@ -13,7 +13,7 @@ which name fonts the system may lack and use OpenType layout tables.
       Calibri's.
 - [ ] Discovery on macOS in `/System/Library/Fonts`, `/Library/Fonts` and
       `~/Library/Fonts`, including `.ttc` collections.
-- [ ] CFF outlines (`.otf`), compared with FreeType.
+- [x] CFF outlines (`.otf`, CID-keyed `.ttc`), compared with FreeType.
 
 Acceptance: advances of Carlito and Calibri agree for every Latin-1 glyph where
 both are installed, discovery finds the system fonts on faepmac1, and CFF

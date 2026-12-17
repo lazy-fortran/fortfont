@@ -9,17 +9,19 @@ module fortfont_tt_outlines
     implicit none
 
     private
-    public :: tt_vertex_t, TT_VMOVE, TT_VLINE, TT_VCURVE
+    public :: tt_vertex_t, TT_VMOVE, TT_VLINE, TT_VCURVE, TT_VCUBIC
     public :: tt_set_vertex, tt_get_glyph_shape
 
     integer, parameter :: TT_VMOVE = 1
     integer, parameter :: TT_VLINE = 2
     integer, parameter :: TT_VCURVE = 3
+    integer, parameter :: TT_VCUBIC = 4   ! CFF: second control point in cx1, cy1
 
     type :: tt_vertex_t
         integer :: x, y
         integer :: cx, cy
         integer :: vtype
+        integer :: cx1 = 0, cy1 = 0
     end type tt_vertex_t
 
 contains
