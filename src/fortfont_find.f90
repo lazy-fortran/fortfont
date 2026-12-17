@@ -197,26 +197,55 @@ contains
         select case (lower(trim(family)))
         case ("calibri", "calibri light", "aptos", "aptos display")
             list = [character(len=24) :: "Carlito"]
+            ! documents of LibreOffice on systems with the Microsoft fonts
+        case ("carlito")
+            list = [character(len=24) :: "Calibri"]
+        case ("caladea")
+            list = [character(len=24) :: "Cambria"]
+        case ("liberation sans", "arimo", "nimbus sans", "nimbus sans l")
+            list = [character(len=24) :: "Arial", "Liberation Sans"]
+        case ("liberation serif", "tinos", "nimbus roman", "nimbus roman no9 l")
+            list = [character(len=24) :: "Times New Roman", "Liberation Serif"]
+        case ("liberation mono", "cousine", "nimbus mono ps", "nimbus mono l")
+            list = [character(len=24) :: "Courier New", "Liberation Mono"]
+        case ("liberation sans narrow")
+            list = [character(len=24) :: "Arial Narrow"]
+        case ("selawik")
+            list = [character(len=24) :: "Segoe UI"]
+        case ("p052", "tex gyre pagella")
+            list = [character(len=24) :: "Palatino Linotype", "Book Antiqua"]
+        case ("c059", "tex gyre schola")
+            list = [character(len=24) :: "Century Schoolbook"]
+        case ("urw gothic", "tex gyre adventor")
+            list = [character(len=24) :: "Century Gothic"]
         case ("cambria", "cambria math")
             list = [character(len=24) :: "Caladea"]
         case ("segoe ui", "segoe ui light", "segoe ui semibold")
             list = [character(len=24) :: "Selawik", "Liberation Sans"]
-        case ("arial", "arialmt", "arial unicode ms", "helvetica", "tahoma", "verdana")
+        case ("arial", "tahoma", "verdana")
             list = [character(len=24) :: "Liberation Sans", "Nimbus Sans"]
+            ! names of Arial and Times New Roman in other systems, which Windows
+            ! maps to them (FontSubstitutes)
+        case ("arialmt", "arial unicode ms", "helvetica")
+            list = [character(len=24) :: "Arial", "Liberation Sans", "Nimbus Sans"]
         case ("arial narrow", "helvetica narrow")
             list = [character(len=24) :: "Liberation Sans Narrow", "Nimbus Sans Narrow"]
-        case ("times new roman", "timesnewromanpsmt", "times", "georgia", "garamond")
+        case ("times new roman", "georgia", "garamond")
             list = [character(len=24) :: "Liberation Serif"]
+        case ("timesnewromanpsmt", "times", "tms rmn")
+            list = [character(len=24) :: "Times New Roman", "Liberation Serif"]
         case ("book antiqua", "palatino linotype", "palatino")
             list = [character(len=24) :: "P052", "TeX Gyre Pagella"]
         case ("century schoolbook", "century", "new century schoolbook")
-            list = [character(len=24) :: "C059", "TeX Gyre Schola"]
+            list = [character(len=24) :: "C059", "TeX Gyre Schola", "Century"]
         case ("century gothic", "avant garde", "itc avant garde gothic")
             list = [character(len=24) :: "URW Gothic", "TeX Gyre Adventor"]
         case ("monotype corsiva", "zapf chancery", "itc zapf chancery")
             list = [character(len=24) :: "Z003", "TeX Gyre Chorus"]
-        case ("courier new", "courier", "consolas", "lucida console")
+        case ("courier new", "consolas", "lucida console")
             list = [character(len=24) :: "Liberation Mono"]
+        case ("courier")
+            list = [character(len=24) :: "Courier New", "Liberation Mono"]
         case ("simsun", "nsimsun", "simsun-extb", "宋体", "新宋体", "simfang", "fangsong", "仿宋", &
                 "仿宋_gb2312", "kaiti", "楷体", "楷体_gb2312", "stsong", "华文宋体", "songti sc", "stkaiti")
             list = [character(len=24) :: "Noto Serif CJK SC", "Noto Sans CJK SC"]
@@ -397,6 +426,12 @@ contains
         call walk(data // "/Fonts", 0)
         data = env("LOCALAPPDATA")
         if (len(data) > 0) call walk(data // "/Microsoft/Windows/Fonts", 0)
+        ! the fonts Microsoft Office brings for its own use
+        data = env("ProgramFiles")
+        if (len(data) == 0) data = "C:/Program Files"
+        call walk(data // "/Microsoft Office/root/vfs/Fonts/private", 0)
+        data = env("ProgramFiles(x86)")
+        if (len(data) > 0) call walk(data // "/Microsoft Office/root/vfs/Fonts/private", 0)
 #endif
         call walk("/usr/share/fonts", 0)
         call walk("/usr/local/share/fonts", 0)
@@ -404,6 +439,8 @@ contains
         if (len(home) > 0) call walk(home // "/Library/Fonts", 0)
         call walk("/Library/Fonts", 0)
         call walk("/System/Library/Fonts", 0)
+        ! the fonts Microsoft Word brings inside its application
+        call walk("/Applications/Microsoft Word.app/Contents/Resources/DFonts", 0)
 #endif
         call collect()
     contains
