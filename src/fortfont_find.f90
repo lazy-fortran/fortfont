@@ -237,7 +237,7 @@ contains
         case ("book antiqua", "palatino linotype", "palatino")
             list = [character(len=24) :: "P052", "TeX Gyre Pagella"]
         case ("century schoolbook", "century", "new century schoolbook")
-            list = [character(len=24) :: "C059", "TeX Gyre Schola"]
+            list = [character(len=24) :: "C059", "TeX Gyre Schola", "Century"]
         case ("century gothic", "avant garde", "itc avant garde gothic")
             list = [character(len=24) :: "URW Gothic", "TeX Gyre Adventor"]
         case ("monotype corsiva", "zapf chancery", "itc zapf chancery")
