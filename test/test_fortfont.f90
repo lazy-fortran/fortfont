@@ -30,6 +30,12 @@ program test_fortfont
         "/usr/share/fonts/liberation/LiberationMono-Regular.ttf", &
         "/usr/share/fonts/TTF/Times.TTF", &
         "/usr/share/fonts/TTF/Roboto-Regular.ttf"]
+    ! OpenType fonts with CFF outlines, where installed: a Latin font and a
+    ! CID-keyed collection of Chinese, Japanese and Korean characters.
+    character(*), parameter :: OPTIONAL_CFF_FONTS(2) = [character(64) :: &
+        "/usr/share/fonts/tex-gyre/texgyretermes-regular.otf", &
+        "/usr/share/fonts/noto-cjk/NotoSerifCJK-Regular.ttc"]
+    integer(int8), allocatable :: cff_data(:)
     integer :: worst_coverage, found_system, j
     logical :: exists
 
@@ -71,6 +77,15 @@ program test_fortfont
         do px = 12, 24
             call compare_hinted(trim(OPTIONAL_HINTED_FONTS(k)), &
                 read_file(trim(OPTIONAL_HINTED_FONTS(k))), px, [(j, j = 32, 126)])
+        end do
+    end do
+    do k = 1, size(OPTIONAL_CFF_FONTS)
+        inquire (file=trim(OPTIONAL_CFF_FONTS(k)), exist=exists)
+        if (.not. exists) cycle
+        cff_data = read_file(trim(OPTIONAL_CFF_FONTS(k)))
+        do px = 9, 24, 5
+            call compare_outlines(trim(OPTIONAL_CFF_FONTS(k)), cff_data, px, &
+                [(j, j = 33, 126), 228, 20013, 25991, 23435, 12354, 44032], .false.)
         end do
     end do
     ! Real bitmap and colour fonts, where installed: chicago95 (classic theme)

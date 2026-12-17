@@ -6,6 +6,7 @@ module fortfont
     use fortfont_sfnt, only: sfnt_t, strike_t, sbit_t, sfnt_open, sfnt_glyph, sfnt_advance, &
         sfnt_faces, sfnt_bitmap, sfnt_kerning
     use fortfont_tt_outlines, only: tt_vertex_t, tt_get_glyph_shape
+    use fortfont_cff, only: cff_t, cff_open, cff_glyph_shape
     use fortfont_tt_hint, only: hinter_t, hinter_setup, hinter_size, hinter_glyph
     use fortfont_tt_curves, only: tt_point_t, tt_flatten_curves
     use fortfont_tt_rasterizer, only: tt_rasterize
@@ -38,6 +39,7 @@ module fortfont
         !! The font's own hinting instructions run (font_set_hinting).
         logical :: hinted = .false.
         type(hinter_t) :: hinter
+        type(cff_t) :: cff        ! OpenType fonts with CFF outlines
     end type font_t
 
 contains
@@ -54,6 +56,10 @@ contains
         integer, intent(in) :: pixels
         integer, intent(in), optional :: face
         ok = sfnt_open(font%sfnt, data, face)
+        if (ok .and. font%sfnt%cff > 0) then
+            call cff_open(font%sfnt%data, font%sfnt%cff, font%cff)
+            font%sfnt%outlines = font%cff%ok
+        end if
         if (ok) call font_set_size(font, pixels)
     end function font_open
 
@@ -85,7 +91,7 @@ contains
         type(font_t), intent(inout) :: font
         logical, intent(in) :: on
         font%hinted = .false.
-        if (.not. on .or. .not. font%sfnt%outlines) return
+        if (.not. on .or. .not. font%sfnt%outlines .or. font%sfnt%glyf == 0) return
         call hinter_setup(font%hinter, font%sfnt%data, font%sfnt%start, font%sfnt%loca, &
             font%sfnt%glyf, font%sfnt%loc_format, font%sfnt%num_glyphs, font%sfnt%hmtx, &
             font%sfnt%num_hmetrics, font%sfnt%ascender, font%sfnt%descender)
@@ -211,17 +217,20 @@ contains
             end if
         end if
         if (.not. font%sfnt%outlines) return
-        call tt_get_glyph_shape(font%sfnt%data, font%sfnt%loca, font%sfnt%glyf, &
-            font%sfnt%loc_format, font%sfnt%num_glyphs, g, v, nv)
+        call glyph_shape(font, g, v, nv)
         if (nv <= 0) return
         minx = huge(1)
         maxx = -huge(1)
         do k = 1, nv
             minx = min(minx, int(mul_fix(int(v(k)%x, int64), font%x_scale)))
             maxx = max(maxx, int(mul_fix(int(v(k)%x, int64), font%x_scale)))
-            if (v(k)%vtype == 3) then
+            if (v(k)%vtype >= 3) then
                 minx = min(minx, int(mul_fix(int(v(k)%cx, int64), font%x_scale)))
                 maxx = max(maxx, int(mul_fix(int(v(k)%cx, int64), font%x_scale)))
+            end if
+            if (v(k)%vtype == 4) then
+                minx = min(minx, int(mul_fix(int(v(k)%cx1, int64), font%x_scale)))
+                maxx = max(maxx, int(mul_fix(int(v(k)%cx1, int64), font%x_scale)))
             end if
         end do
         left = int(floor_div(int(minx, int64), 64_int64))
@@ -314,13 +323,14 @@ contains
         hinted = .false.
         if (font%hinted) call hinter_glyph(font%hinter, g, font%x_scale, v, nv, hinted)
         if (.not. hinted) then
-            call tt_get_glyph_shape(font%sfnt%data, font%sfnt%loca, font%sfnt%glyf, &
-                font%sfnt%loc_format, font%sfnt%num_glyphs, g, v, nv)
+            call glyph_shape(font, g, v, nv)
             do k = 1, nv
                 v(k)%x = int(mul_fix(int(v(k)%x, int64), font%x_scale))
                 v(k)%y = int(mul_fix(int(v(k)%y, int64), font%y_scale))
                 v(k)%cx = int(mul_fix(int(v(k)%cx, int64), font%x_scale))
                 v(k)%cy = int(mul_fix(int(v(k)%cy, int64), font%y_scale))
+                v(k)%cx1 = int(mul_fix(int(v(k)%cx1, int64), font%x_scale))
+                v(k)%cy1 = int(mul_fix(int(v(k)%cy1, int64), font%y_scale))
             end do
         end if
         allocate (glyph%alpha(0, 0))
@@ -335,11 +345,17 @@ contains
             maxx = max(maxx, v(k)%x)
             miny = min(miny, v(k)%y)
             maxy = max(maxy, v(k)%y)
-            if (v(k)%vtype == 3) then
+            if (v(k)%vtype >= 3) then
                 minx = min(minx, v(k)%cx)
                 maxx = max(maxx, v(k)%cx)
                 miny = min(miny, v(k)%cy)
                 maxy = max(maxy, v(k)%cy)
+            end if
+            if (v(k)%vtype == 4) then
+                minx = min(minx, v(k)%cx1)
+                maxx = max(maxx, v(k)%cx1)
+                miny = min(miny, v(k)%cy1)
+                maxy = max(maxy, v(k)%cy1)
             end if
         end do
         x0 = int(floor_div(int(minx, int64), 64_int64))
@@ -382,6 +398,20 @@ contains
         glyph%alpha = reshape(buf, [glyph%width, glyph%height])
     end subroutine outline_glyph
 
+    subroutine glyph_shape(font, g, v, nv)
+        !! The outline of glyph g in font units, from glyf or CFF.
+        type(font_t), intent(in) :: font
+        integer, intent(in) :: g
+        type(tt_vertex_t), allocatable, intent(out) :: v(:)
+        integer, intent(out) :: nv
+        if (font%sfnt%glyf == 0 .and. font%cff%ok) then
+            call cff_glyph_shape(font%sfnt%data, font%cff, g, v, nv)
+        else
+            call tt_get_glyph_shape(font%sfnt%data, font%sfnt%loca, font%sfnt%glyf, &
+                font%sfnt%loc_format, font%sfnt%num_glyphs, g, v, nv)
+        end if
+    end subroutine glyph_shape
+
     recursive logical function glyph_overlaps(font, g, depth) result(yes)
         !! FreeType's FT_OUTLINE_OVERLAP: the first point of a simple glyph, or
         !! of any simple component, flagged OVERLAP_SIMPLE, or the first
@@ -391,7 +421,7 @@ contains
         integer :: off, nc, p, flags
         logical :: first
         yes = .false.
-        if (depth > 8) return
+        if (depth > 8 .or. font%sfnt%glyf == 0) return
         off = tt_get_glyf_offset(font%sfnt%data, font%sfnt%loca, font%sfnt%glyf, &
             font%sfnt%loc_format, font%sfnt%num_glyphs, g)
         if (off < 0) return
