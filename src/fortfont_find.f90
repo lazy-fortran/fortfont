@@ -147,7 +147,9 @@ contains
         !! Installed families that stand in for an office family missing on
         !! the system, metric-compatible ones first (Carlito for Calibri,
         !! Caladea for Cambria, Selawik for Segoe UI, Liberation for Arial,
-        !! Times New Roman and Courier New); none for other families.
+        !! Times New Roman and Courier New, Noto CJK for the Chinese, Japanese
+        !! and Korean fonts of Windows and macOS, whose ideographs are as wide);
+        !! none for other families.
         character(*), intent(in) :: family
         character(len=24), allocatable :: list(:)
         select case (lower(trim(family)))
@@ -163,6 +165,27 @@ contains
             list = [character(len=24) :: "Liberation Serif"]
         case ("courier new", "courier", "consolas", "lucida console")
             list = [character(len=24) :: "Liberation Mono"]
+        case ("simsun", "nsimsun", "simsun-extb", "宋体", "新宋体", "simfang", "fangsong", "仿宋", &
+                "仿宋_gb2312", "kaiti", "楷体", "楷体_gb2312", "stsong", "华文宋体", "songti sc", "stkaiti")
+            list = [character(len=24) :: "Noto Serif CJK SC", "Noto Sans CJK SC"]
+        case ("simhei", "黑体", "microsoft yahei", "微软雅黑", "msyh", "dengxian", "等线", &
+                "dengxian light", "等线 light", "pingfang sc", "heiti sc", "stheiti", "华文黑体")
+            list = [character(len=24) :: "Noto Sans CJK SC", "Noto Serif CJK SC"]
+        case ("pmingliu", "mingliu", "新細明體", "細明體", "pmingliu-extb", "mingliu-extb", "dfkai-sb", "標楷體")
+            list = [character(len=24) :: "Noto Serif CJK TC", "Noto Sans CJK TC"]
+        case ("microsoft jhenghei", "微軟正黑體", "pingfang tc", "heiti tc")
+            list = [character(len=24) :: "Noto Sans CJK TC", "Noto Serif CJK TC"]
+        case ("ms mincho", "ms pmincho", "ｍｓ 明朝", "ｍｓ ｐ明朝", "yu mincho", "游明朝", &
+                "hiragino mincho pron")
+            list = [character(len=24) :: "Noto Serif CJK JP", "Noto Sans CJK JP"]
+        case ("ms gothic", "ms pgothic", "ms ui gothic", "ｍｓ ゴシック", "ｍｓ ｐゴシック", "meiryo", &
+                "meiryo ui", "メイリオ", "yu gothic", "游ゴシック", "hiragino sans", "hiragino kaku gothic pron")
+            list = [character(len=24) :: "Noto Sans CJK JP", "Noto Serif CJK JP"]
+        case ("batang", "batangche", "바탕", "바탕체", "gungsuh", "궁서")
+            list = [character(len=24) :: "Noto Serif CJK KR", "Noto Sans CJK KR"]
+        case ("malgun gothic", "맑은 고딕", "gulim", "굴림", "gulimche", "dotum", "돋움", "dotumche", &
+                "apple sd gothic neo")
+            list = [character(len=24) :: "Noto Sans CJK KR", "Noto Serif CJK KR"]
         case default
             allocate (list(0))
         end select
