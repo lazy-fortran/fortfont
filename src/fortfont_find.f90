@@ -426,6 +426,9 @@ contains
         call walk(data // "/Fonts", 0)
         data = env("LOCALAPPDATA")
         if (len(data) > 0) call walk(data // "/Microsoft/Windows/Fonts", 0)
+        ! Office's cloud fonts, which Word downloads when a document uses
+        ! them (Aptos, Gill Sans MT, Parchment, ...), a folder per family
+        if (len(data) > 0) call walk(data // "/Microsoft/FontCache/4/CloudFonts", 0)
         ! the fonts Microsoft Office brings for its own use
         data = env("ProgramFiles")
         if (len(data) == 0) data = "C:/Program Files"
