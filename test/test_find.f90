@@ -82,6 +82,10 @@ program test_find
     ! Office families: their own font, else a metric-compatible one, else none here
     call check(all(font_substitutes("Segoe UI") == [character(24) :: "Selawik", "Liberation Sans"]) .and. &
         size(font_substitutes("Maker Outline")) == 0, "office substitutes in order")
+    call check(all(font_substitutes("SimSun") == [character(24) :: "Noto Serif CJK SC", "Noto Sans CJK SC"]) &
+        .and. all(font_substitutes("宋体") == font_substitutes("SimSun")) .and. &
+        all(font_substitutes("MS Gothic") == [character(24) :: "Noto Sans CJK JP", "Noto Serif CJK JP"]), &
+        "Chinese and Japanese fonts by Noto CJK")
     call font_find_office("Calibri", "Regular", path, face, matched)
     call check(ends_with(path, "/carlito.ttf") .and. matched == "Carlito", "Carlito for Calibri")
     call font_find_office("Maker Outline", "Regular", path, face, matched)
