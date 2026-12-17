@@ -117,6 +117,16 @@ contains
         call check(font%sfnt%win_ascent == 800 .and. font%sfnt%win_descent == 200, &
             "Windows ascent and descent from OS/2")
         call check(font%sfnt%code_pages == 1, "code pages from OS/2: Latin 1")
+        call check(.not. font%sfnt%typo_metrics, "no USE_TYPO_METRICS flag")
+        block
+            logical :: there
+            type(font_t) :: noto
+            inquire (file="/usr/share/fonts/noto/NotoSans-Regular.ttf", exist=there)
+            if (there) then
+                if (font_open_file(noto, "/usr/share/fonts/noto/NotoSans-Regular.ttf", 12)) &
+                    call check(noto%sfnt%typo_metrics, "USE_TYPO_METRICS flag of Noto Sans")
+            end if
+        end block
     end subroutine check_win_metrics
 
     subroutine compare_outlines(name, data, px, codepoints, kern)
