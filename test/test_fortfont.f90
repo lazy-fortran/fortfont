@@ -48,6 +48,7 @@ program test_fortfont
         call compare_outlines("outline font, 1000 units", outline_font(1000), px, CHARS, .true.)
         call compare_outlines("outline font, 2048 units", outline_font(2048), px, CHARS, .true.)
     end do
+    call check_win_metrics()
     call compare_bitmaps("bitmap font 11 px", bitmap_font(11), 11)
     call compare_bitmaps("bitmap font 16 px", bitmap_font(16), 16)
     call compare_bitmaps("bitmap font with empty glyf, 11 px", bitmap_font(11, .true.), 11)
@@ -108,6 +109,14 @@ contains
         failures = failures + 1
         write (*, '(a)') "FAIL: " // what
     end subroutine check
+
+    subroutine check_win_metrics()
+        !! The generated font's OS/2 usWinAscent and usWinDescent.
+        type(font_t) :: font
+        call check(font_open(font, outline_font(1000), 12), "outline font opens for its OS/2 metrics")
+        call check(font%sfnt%win_ascent == 800 .and. font%sfnt%win_descent == 200, &
+            "Windows ascent and descent from OS/2")
+    end subroutine check_win_metrics
 
     subroutine compare_outlines(name, data, px, codepoints, kern)
         character(*), intent(in) :: name

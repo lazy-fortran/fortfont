@@ -247,7 +247,7 @@ contains
         integer, intent(in) :: upem
         integer(int8), allocatable :: b(:)
         integer :: k
-        b = [u16(4), s16(500), u16(400), u16(5), u16(0), [(s16(0), k = 1, 10)], s16(0), &
+        b = [u16(4), s16(500), u16(400), u16(5), u16(0), [(s16(0), k = 1, 10)], &
             s16(0), [(int(0, int8), k = 1, 10)], [(u32(0), k = 1, 4)], &
             [(int(32, int8), k = 1, 4)], u16(64), u16(65), u16(69), s16(8 * upem / 10), &
             s16(-2 * upem / 10), s16(upem / 10), u16(8 * upem / 10), u16(2 * upem / 10), &

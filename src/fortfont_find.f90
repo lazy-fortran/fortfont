@@ -197,6 +197,27 @@ contains
         select case (lower(trim(family)))
         case ("calibri", "calibri light", "aptos", "aptos display")
             list = [character(len=24) :: "Carlito"]
+            ! documents of LibreOffice on systems with the Microsoft fonts
+        case ("carlito")
+            list = [character(len=24) :: "Calibri"]
+        case ("caladea")
+            list = [character(len=24) :: "Cambria"]
+        case ("liberation sans", "arimo", "nimbus sans", "nimbus sans l")
+            list = [character(len=24) :: "Arial", "Liberation Sans"]
+        case ("liberation serif", "tinos", "nimbus roman", "nimbus roman no9 l")
+            list = [character(len=24) :: "Times New Roman", "Liberation Serif"]
+        case ("liberation mono", "cousine", "nimbus mono ps", "nimbus mono l")
+            list = [character(len=24) :: "Courier New", "Liberation Mono"]
+        case ("liberation sans narrow")
+            list = [character(len=24) :: "Arial Narrow"]
+        case ("selawik")
+            list = [character(len=24) :: "Segoe UI"]
+        case ("p052", "tex gyre pagella")
+            list = [character(len=24) :: "Palatino Linotype", "Book Antiqua"]
+        case ("c059", "tex gyre schola")
+            list = [character(len=24) :: "Century Schoolbook"]
+        case ("urw gothic", "tex gyre adventor")
+            list = [character(len=24) :: "Century Gothic"]
         case ("cambria", "cambria math")
             list = [character(len=24) :: "Caladea"]
         case ("segoe ui", "segoe ui light", "segoe ui semibold")

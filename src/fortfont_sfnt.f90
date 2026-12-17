@@ -34,6 +34,9 @@ module fortfont_sfnt
         integer :: num_glyphs = 0, units_per_em = 1000, loc_format = 0, num_hmetrics = 0
         integer :: ascender = 0, descender = 0, line_gap = 0
         integer :: weight = 400, x_height = 0, cap_height = 0
+        ! OS/2 usWinAscent and usWinDescent, font units (0 without OS/2):
+        ! where Windows and Word put the baseline in a line
+        integer :: win_ascent = 0, win_descent = 0
         logical :: italic = .false., outlines = .false.
         character(len=:), allocatable :: family, style
         type(strike_t), allocatable :: strikes(:)
@@ -99,6 +102,8 @@ contains
             font%num_hmetrics = tt_ushort(data, font%hhea + 34)
         end if
         if (font%os2 > 0) then
+            font%win_ascent = tt_ushort(data, font%os2 + 74)
+            font%win_descent = tt_ushort(data, font%os2 + 76)
             font%weight = tt_ushort(data, font%os2 + 4)
             flags = tt_ushort(data, font%os2 + 62)
             font%italic = iand(flags, 1) /= 0
