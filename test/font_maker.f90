@@ -21,13 +21,16 @@ module font_maker
 
 contains
 
-    function outline_font(upem, legacy, typographic) result(font)
+    function outline_font(upem, legacy, typographic, symbol) result(font)
         !! Glyphs: A a triangle with a triangular hole, B a box, C a ring of
         !! quadratic curves, D a composite of B shifted and C, E empty; a
         !! kerning pair A B. Family Maker Outline, or `legacy` as name 1 with
         !! `typographic` (family, style) as names 16 and 17.
         integer, intent(in) :: upem
         character(*), intent(in), optional :: legacy, typographic(2)
+        ! only a symbol map (3, 0) with the glyphs at U+F041 to U+F045, as
+        ! the Symbol font has
+        logical, intent(in), optional :: symbol
         integer(int8), allocatable :: font(:)
         type(table_t) :: t(10)
         integer(int8), allocatable :: glyf(:), loca(:)
@@ -55,6 +58,9 @@ contains
         loca = [(u32(offsets(k)), k = 0, 6)]
         t(1) = table_t("OS/2", os2(upem))
         t(2) = table_t("cmap", cmap())
+        if (present(symbol)) then
+            if (symbol) t(2) = table_t("cmap", cmap(61440))
+        end if
         t(3) = table_t("glyf", glyf)
         t(4) = table_t("head", head(upem, 1))
         t(5) = table_t("hhea", hhea(upem, 6))
@@ -254,12 +260,21 @@ contains
             u32(1), u32(0), s16(upem / 2), s16(7 * upem / 10), u16(0), u16(32), u16(0)]
     end function os2
 
-    function cmap() result(b)
-        !! Format 4 (platform 3, encoding 1): A..E to glyphs 1..5.
+    function cmap(shift) result(b)
+        !! Format 4 (platform 3, encoding 1): A..E to glyphs 1..5; with
+        !! `shift` a symbol map (encoding 0) of A..E moved by it.
+        integer, intent(in), optional :: shift
         integer(int8), allocatable :: b(:)
-        b = [u16(0), u16(1), u16(3), u16(1), u32(12)]
+        integer :: d, e
+        d = 0
+        e = 1
+        if (present(shift)) then
+            d = shift
+            e = 0
+        end if
+        b = [u16(0), u16(1), u16(3), u16(e), u32(12)]
         b = [b, u16(4), u16(32), u16(0), u16(4), u16(4), u16(1), u16(0), &
-            u16(69), u16(65535), u16(0), u16(65), u16(65535), s16(1 - 65), s16(1), &
+            u16(69 + d), u16(65535), u16(0), u16(65 + d), u16(65535), s16(1 - 65 - d), s16(1), &
             u16(0), u16(0)]
     end function cmap
 

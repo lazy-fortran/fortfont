@@ -49,6 +49,7 @@ program test_fortfont
         call compare_outlines("outline font, 2048 units", outline_font(2048), px, CHARS, .true.)
     end do
     call check_win_metrics()
+    call check_symbol_map()
     call compare_bitmaps("bitmap font 11 px", bitmap_font(11), 11)
     call compare_bitmaps("bitmap font 16 px", bitmap_font(16), 16)
     call compare_bitmaps("bitmap font with empty glyf, 11 px", bitmap_font(11, .true.), 11)
@@ -109,6 +110,15 @@ contains
         failures = failures + 1
         write (*, '(a)') "FAIL: " // what
     end subroutine check
+
+    subroutine check_symbol_map()
+        !! A font with only a symbol map (3, 0) opens, and its characters at
+        !! U+F041 are found for A as well, as Windows maps them.
+        type(font_t) :: font
+        call check(font_open(font, outline_font(1000, symbol=.true.), 12), "a symbol-map font opens")
+        call check(font%sfnt%symbol .and. font_has(font, 65) .and. font_has(font, 61505) .and. &
+            font_advance(font, 66) == font_advance(font, 61506), "its characters at U+F020 to U+F0FF")
+    end subroutine check_symbol_map
 
     subroutine check_win_metrics()
         !! The generated font's OS/2 usWinAscent and usWinDescent.
