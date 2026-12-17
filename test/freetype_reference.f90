@@ -7,7 +7,7 @@ module freetype_reference
     implicit none
     private
     public :: freetype_open, ft_face_t, ft_face_open, ft_set_size, ft_load, ft_glyph_t, &
-        ft_metrics, ft_units, ft_kerning, ft_fast_advance
+        ft_metrics, ft_units, ft_kerning, ft_kerning_units, ft_fast_advance
 
     integer(c_int32_t), parameter, public :: FT_LOAD_DEFAULT = 0, FT_LOAD_NO_HINTING = 2, &
         FT_LOAD_RENDER = 4, FT_LOAD_TARGET_LIGHT = 65536, FT_LOAD_COLOR = 1048576
@@ -225,6 +225,17 @@ contains
             FT_Get_Char_Index(f%face, int(right, c_long)), 1_c_int, vec) /= 0) vec = 0
         k26 = int(vec(1))
     end function ft_kerning
+
+    integer function ft_kerning_units(f, left, right) result(k)
+        !! Kerning between two code points in font units (FT_KERNING_UNSCALED).
+        type(ft_face_t), intent(in) :: f
+        integer, intent(in) :: left, right
+        integer(c_long) :: vec(2)
+        vec = 0
+        if (FT_Get_Kerning(f%face, FT_Get_Char_Index(f%face, int(left, c_long)), &
+            FT_Get_Char_Index(f%face, int(right, c_long)), 2_c_int, vec) /= 0) vec = 0
+        k = int(vec(1))
+    end function ft_kerning_units
 
     integer function ft_fast_advance(f, codepoint) result(adv26)
         !! FT_Get_Advance with light hinting (16.16), rounded to 26.6 as HarfBuzz does.

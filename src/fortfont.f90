@@ -17,7 +17,7 @@ module fortfont
     private
     public :: font_t, glyph_t, font_open, font_open_file, font_set_size, font_set_hinting, &
         font_has, &
-        font_glyph, font_advance, font_advance26, font_glyph_box, font_kerning, &
+        font_glyph, font_advance, font_advance26, font_glyph_box, font_kerning, font_kerning_units, &
         font_faces_in_file
     public :: sfnt_t
 
@@ -246,6 +246,14 @@ contains
         b = sfnt_glyph(font%sfnt, right)
         k = round26(mul_fix(int(sfnt_kerning(font%sfnt, a, b), int64), font%x_scale))
     end function font_kerning
+
+    integer function font_kerning_units(font, left, right) result(k)
+        !! Kerning between two code points in font units (kern table), for
+        !! callers that scale it to fractional sizes.
+        type(font_t), intent(in) :: font
+        integer, intent(in) :: left, right
+        k = sfnt_kerning(font%sfnt, sfnt_glyph(font%sfnt, left), sfnt_glyph(font%sfnt, right))
+    end function font_kerning_units
 
     logical function font_glyph(font, codepoint, glyph) result(found)
         !! The rendered glyph of a code point; false when the font lacks it

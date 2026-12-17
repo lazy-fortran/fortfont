@@ -165,6 +165,8 @@ contains
         if (kern) call check(font_kerning(font, 65, 66) * 64 == &
             64 * floor((ft_kerning(face, 65, 66) + 32) / 64.0), &
             trim(what) // ": kerning")
+        if (kern) call check(font_kerning_units(font, 65, 66) == ft_kerning_units(face, 65, 66) .and. &
+            font_kerning_units(font, 65, 66) /= 0, trim(what) // ": kerning in font units")
     end subroutine compare_outlines
 
     subroutine compare_hinted(name, data, px, codepoints)
