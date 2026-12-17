@@ -11,7 +11,10 @@ module fortfont
     use fortfont_tt_curves, only: tt_point_t, tt_flatten_curves
     use fortfont_tt_rasterizer, only: tt_rasterize
     use fortfont_tt_binary, only: tt_byte, tt_short, tt_ushort
-    use fortfont_tt_metrics, only: tt_get_glyf_offset
+    use fortfont_tt_metrics, only: tt_get_glyf_offset, tt_get_glyph_box
+    use fortfont_math, only: math_part_t, math_has, math_constant, math_italics_correction, &
+        math_top_accent, math_extended_shape, math_kern, math_variants, math_assembly, &
+        math_min_overlap
     use fortimg, only: image_t, png_decode, image_convert, IMG_OK
     implicit none
     private
@@ -20,6 +23,11 @@ module fortfont
         font_glyph, font_advance, font_advance26, font_glyph_box, font_kerning, font_kerning_units, &
         font_faces_in_file
     public :: sfnt_t
+    ! glyph indices, for the unencoded glyphs math fonts stretch with
+    public :: font_glyph_index, font_glyph_at, font_advance_units, font_glyph_extents
+    public :: math_part_t, font_has_math, font_math_constant, font_math_italics_correction, &
+        font_math_top_accent, font_math_extended_shape, font_math_kern, font_math_variants, &
+        font_math_assembly, font_math_min_overlap
 
     type :: glyph_t
         !! A rendered glyph: coverage (or colour) and metrics in whole pixels.
@@ -269,6 +277,139 @@ contains
         end if
         if (font%sfnt%outlines) call outline_glyph(font, g, glyph)
     end function font_glyph
+
+    integer function font_glyph_index(font, codepoint) result(g)
+        !! The glyph index of a code point, 0 (.notdef) when the font lacks it.
+        type(font_t), intent(in) :: font
+        integer, intent(in) :: codepoint
+        g = sfnt_glyph(font%sfnt, codepoint)
+    end function font_glyph_index
+
+    integer function font_advance_units(font, g) result(adv)
+        !! The advance of glyph index g in font units.
+        type(font_t), intent(in) :: font
+        integer, intent(in) :: g
+        integer :: lsb
+        call sfnt_advance(font%sfnt, g, adv, lsb)
+    end function font_advance_units
+
+    subroutine font_glyph_extents(font, g, x0, y0, x1, y1)
+        !! The ink box of glyph index g in font units, y up: the glyf header's
+        !! box, or the outline's points with their control points for CFF, as
+        !! HarfBuzz gives extents; zero for an empty glyph.
+        type(font_t), intent(in) :: font
+        integer, intent(in) :: g
+        integer, intent(out) :: x0, y0, x1, y1
+        type(tt_vertex_t), allocatable :: v(:)
+        integer :: nv, k
+        logical :: found
+        x0 = 0; y0 = 0; x1 = 0; y1 = 0
+        if (font%sfnt%glyf > 0) then
+            call tt_get_glyph_box(font%sfnt%data, font%sfnt%loca, font%sfnt%glyf, &
+                font%sfnt%loc_format, font%sfnt%num_glyphs, g, x0, y0, x1, y1, found)
+            if (.not. found) then
+                x0 = 0; y0 = 0; x1 = 0; y1 = 0
+            end if
+            return
+        end if
+        if (.not. font%sfnt%outlines) return
+        call glyph_shape(font, g, v, nv)
+        if (nv <= 0) return
+        x0 = huge(1); y0 = huge(1); x1 = -huge(1); y1 = -huge(1)
+        do k = 1, nv
+            call grow(v(k)%x, v(k)%y)
+            if (v(k)%vtype >= 3) call grow(v(k)%cx, v(k)%cy)
+            if (v(k)%vtype == 4) call grow(v(k)%cx1, v(k)%cy1)
+        end do
+    contains
+        subroutine grow(x, y)
+            integer, intent(in) :: x, y
+            x0 = min(x0, x); x1 = max(x1, x)
+            y0 = min(y0, y); y1 = max(y1, y)
+        end subroutine grow
+    end subroutine font_glyph_extents
+
+    logical function font_glyph_at(font, g, glyph) result(found)
+        !! The rendered glyph of glyph index g, as font_glyph renders code points.
+        type(font_t), intent(in) :: font
+        integer, intent(in) :: g
+        type(glyph_t), intent(out) :: glyph
+        found = g > 0 .and. g < font%sfnt%num_glyphs
+        if (.not. found) return
+        if (font%strike > 0) then
+            if (bitmap_glyph(font, g, glyph)) return
+        end if
+        if (font%sfnt%outlines) call outline_glyph(font, g, glyph)
+    end function font_glyph_at
+
+    logical function font_has_math(font)
+        !! The font has a MATH table: it can set formulas.
+        type(font_t), intent(in) :: font
+        font_has_math = math_has(font%sfnt%data, font%sfnt%math)
+    end function font_has_math
+
+    integer function font_math_constant(font, which) result(v)
+        !! A MATH constant (MATH_AXIS_HEIGHT, ...) in font units; the three
+        !! *_PERCENT_* constants in percent.
+        type(font_t), intent(in) :: font
+        integer, intent(in) :: which
+        v = math_constant(font%sfnt%data, font%sfnt%math, which)
+    end function font_math_constant
+
+    integer function font_math_italics_correction(font, g) result(v)
+        type(font_t), intent(in) :: font
+        integer, intent(in) :: g
+        v = math_italics_correction(font%sfnt%data, font%sfnt%math, g)
+    end function font_math_italics_correction
+
+    integer function font_math_top_accent(font, g) result(v)
+        !! Where an accent over glyph g attaches, font units from its origin:
+        !! the font's position, else half the advance (as HarfBuzz).
+        type(font_t), intent(in) :: font
+        integer, intent(in) :: g
+        logical :: found
+        v = math_top_accent(font%sfnt%data, font%sfnt%math, g, found)
+        if (.not. found) v = font_advance_units(font, g) / 2
+    end function font_math_top_accent
+
+    logical function font_math_extended_shape(font, g)
+        type(font_t), intent(in) :: font
+        integer, intent(in) :: g
+        font_math_extended_shape = math_extended_shape(font%sfnt%data, font%sfnt%math, g)
+    end function font_math_extended_shape
+
+    integer function font_math_kern(font, g, corner, height) result(v)
+        !! The cut-in kern of glyph g at a corner (MATH_KERN_TOP_RIGHT, ...)
+        !! for a script at `height`, font units.
+        type(font_t), intent(in) :: font
+        integer, intent(in) :: g, corner, height
+        v = math_kern(font%sfnt%data, font%sfnt%math, g, corner, height)
+    end function font_math_kern
+
+    integer function font_math_min_overlap(font) result(v)
+        type(font_t), intent(in) :: font
+        v = math_min_overlap(font%sfnt%data, font%sfnt%math)
+    end function font_math_min_overlap
+
+    subroutine font_math_variants(font, g, horizontal, glyphs, advances)
+        !! The size variants of glyph g, smallest first, with their heights
+        !! (widths when horizontal) in font units.
+        type(font_t), intent(in) :: font
+        integer, intent(in) :: g
+        logical, intent(in) :: horizontal
+        integer, allocatable, intent(out) :: glyphs(:), advances(:)
+        call math_variants(font%sfnt%data, font%sfnt%math, g, horizontal, glyphs, advances)
+    end subroutine font_math_variants
+
+    subroutine font_math_assembly(font, g, horizontal, parts, italics)
+        !! The parts that build glyph g at any size, bottom (left) first.
+        type(font_t), intent(in) :: font
+        integer, intent(in) :: g
+        logical, intent(in) :: horizontal
+        type(math_part_t), allocatable, intent(out) :: parts(:)
+        integer, intent(out) :: italics
+        call math_assembly(font%sfnt%data, font%sfnt%math, g, horizontal, parts, italics)
+    end subroutine font_math_assembly
 
     logical function bitmap_glyph(font, g, glyph) result(ok)
         type(font_t), intent(in) :: font

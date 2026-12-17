@@ -31,6 +31,7 @@ module fortfont_sfnt
         integer(int8), allocatable :: data(:)
         integer :: start = 0, cmap = 0, head = 0, hhea = 0, hmtx = 0, loca = 0, glyf = 0
         integer :: maxp = 0, os2 = 0, name = 0, kern = 0, ebdt = 0, cbdt = 0, cff = 0
+        integer :: math = 0 ! the MATH table, 0 without
         integer :: num_glyphs = 0, units_per_em = 1000, loc_format = 0, num_hmetrics = 0
         integer :: ascender = 0, descender = 0, line_gap = 0
         integer :: weight = 400, x_height = 0, cap_height = 0
@@ -94,6 +95,7 @@ contains
         font%name = table("name")
         font%kern = table("kern")
         font%cff = table("CFF ")
+        font%math = table("MATH")
         if (font%head == 0 .or. font%maxp == 0 .or. font%cmap == 0) return
         font%units_per_em = tt_ushort(data, font%head + 18)
         font%loc_format = tt_short(data, font%head + 50)
