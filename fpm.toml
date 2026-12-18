@@ -16,7 +16,7 @@ implicit-external = false
 source-form = "free"
 
 [dependencies]
-fortimg = { git = "https://github.com/lazy-fortran/fortimg.git", rev = "22716c3ed5424e1e463bde5e6bc0daf40d78cb2e" }
+fortimg = { git = "https://github.com/lazy-fortran/fortimg.git", rev = "1051e4db01d67e20da66a5a037c84ab2b36b3396" }
 
 [preprocess]
 cpp.suffixes = ["f90"]
