@@ -121,7 +121,8 @@ contains
     end subroutine check_symbol_map
 
     subroutine check_win_metrics()
-        !! The generated font's OS/2 usWinAscent and usWinDescent.
+        !! The generated font's OS/2 usWinAscent and usWinDescent, and its
+        !! sTypoAscender and sTypoDescender.
         type(font_t) :: font
         call check(font_open(font, outline_font(1000, gpos=.true.), 12), "a font with GPOS kerning opens")
         call check(font_kerning_units(font, 65, 66) == -90 .and. font_kerning_units(font, 66, 65) == 0, &
@@ -129,6 +130,8 @@ contains
         call check(font_open(font, outline_font(1000), 12), "outline font opens for its OS/2 metrics")
         call check(font%sfnt%win_ascent == 800 .and. font%sfnt%win_descent == 200, &
             "Windows ascent and descent from OS/2")
+        call check(font%sfnt%typo_ascender == 800 .and. font%sfnt%typo_descender == -200, &
+            "typographic ascender and descender from OS/2")
         call check(font%sfnt%code_pages == 1, "code pages from OS/2: Latin 1")
         call check(.not. font%sfnt%typo_metrics, "no USE_TYPO_METRICS flag")
         block
