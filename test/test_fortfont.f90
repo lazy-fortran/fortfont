@@ -123,6 +123,9 @@ contains
     subroutine check_win_metrics()
         !! The generated font's OS/2 usWinAscent and usWinDescent.
         type(font_t) :: font
+        call check(font_open(font, outline_font(1000, gpos=.true.), 12), "a font with GPOS kerning opens")
+        call check(font_kerning_units(font, 65, 66) == -90 .and. font_kerning_units(font, 66, 65) == 0, &
+            "GPOS's kern feature before the kern table: a class pair in an extension lookup")
         call check(font_open(font, outline_font(1000), 12), "outline font opens for its OS/2 metrics")
         call check(font%sfnt%win_ascent == 800 .and. font%sfnt%win_descent == 200, &
             "Windows ascent and descent from OS/2")
