@@ -21,7 +21,7 @@ module font_maker
 
 contains
 
-    function outline_font(upem, legacy, typographic, symbol) result(font)
+    function outline_font(upem, legacy, typographic, symbol, gpos) result(font)
         !! Glyphs: A a triangle with a triangular hole, B a box, C a ring of
         !! quadratic curves, D a composite of B shifted and C, E empty; a
         !! kerning pair A B. Family Maker Outline, or `legacy` as name 1 with
@@ -31,6 +31,9 @@ contains
         ! only a symbol map (3, 0) with the glyphs at U+F041 to U+F045, as
         ! the Symbol font has
         logical, intent(in), optional :: symbol
+        ! also a GPOS kern feature: an extension lookup holding a class pair
+        ! subtable that moves A B by -90 per 1000 units
+        logical, intent(in), optional :: gpos
         integer(int8), allocatable :: font(:)
         type(table_t) :: t(10)
         integer(int8), allocatable :: glyf(:), loca(:)
@@ -79,7 +82,29 @@ contains
             t(10) = table_t("name", names("Maker Outline", "Regular"))
         end if
         font = sfnt(t)
+        if (present(gpos)) then
+            if (gpos) font = sfnt([table_t("GPOS", gpos_kern(-90 * f)), t])
+        end if
     end function outline_font
+
+    function gpos_kern(v) result(b)
+        !! GPOS 1.0: no scripts, the feature kern with lookup 0, an extension
+        !! lookup (type 9) holding a PairPos format 2 subtable: class 1 of
+        !! the first glyphs is A, class 1 of the second B, and the pair moves
+        !! by v.
+        integer, intent(in) :: v
+        integer(int8), allocatable :: b(:), pair(:)
+        pair = [u16(2), u16(24), u16(4), u16(0), u16(30), u16(38), u16(2), u16(2), &
+            u16(0), u16(0), u16(0), s16(v), &
+            u16(1), u16(1), u16(1), &
+            u16(1), u16(1), u16(1), u16(1), &
+            u16(2), u16(1), u16(2), u16(2), u16(1)]
+        b = [u16(1), u16(0), u16(10), u16(12), u16(26), &
+            u16(0), &
+            u16(1), transfer("kern", 0_int8, 4), u16(8), u16(0), u16(1), u16(0), &
+            u16(1), u16(4), u16(9), u16(0), u16(1), u16(8), &
+            u16(1), u16(2), u32(8), pair]
+    end function gpos_kern
 
     function bitmap_font(ppem, empty_glyf) result(font)
         !! A bitmap-only font with one 1-bit strike: glyphs 1..3 byte-aligned

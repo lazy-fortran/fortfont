@@ -32,6 +32,10 @@ module fortfont_sfnt
         integer :: start = 0, cmap = 0, head = 0, hhea = 0, hmtx = 0, loca = 0, glyf = 0
         integer :: maxp = 0, os2 = 0, name = 0, kern = 0, ebdt = 0, cbdt = 0, cff = 0
         integer :: math = 0 ! the MATH table, 0 without
+        ! the pair positioning subtables of GPOS's kern feature, in lookup
+        ! order, with each lookup's first subtable marked (positive) and the
+        ! others following it negated; empty without GPOS kerning
+        integer, allocatable :: pair_subtables(:)
         integer :: num_glyphs = 0, units_per_em = 1000, loc_format = 0, num_hmetrics = 0
         integer :: ascender = 0, descender = 0, line_gap = 0
         integer :: weight = 400, x_height = 0, cap_height = 0
@@ -99,6 +103,7 @@ contains
         font%kern = table("kern")
         font%cff = table("CFF ")
         font%math = table("MATH")
+        call gpos_pairs(font, table("GPOS"))
         if (font%head == 0 .or. font%maxp == 0 .or. font%cmap == 0) return
         font%units_per_em = tt_ushort(data, font%head + 18)
         font%loc_format = tt_short(data, font%head + 50)
@@ -209,11 +214,19 @@ contains
     end subroutine sfnt_advance
 
     integer function sfnt_kerning(font, left, right) result(k)
-        !! The kern table's format 0 adjustment between two glyphs, font units.
+        !! The adjustment between two glyphs, font units: GPOS's kern feature
+        !! where the font has one (as DirectWrite and Core Text kern), else
+        !! the kern table's format 0.
         type(sfnt_t), intent(in) :: font
         integer, intent(in) :: left, right
         integer :: ntables, off, t, length, coverage, npairs, lo, hi, mid, key, here
         k = 0
+        if (allocated(font%pair_subtables)) then
+            if (size(font%pair_subtables) > 0) then
+                k = gpos_kerning(font, left, right)
+                return
+            end if
+        end if
         if (font%kern == 0) return
         if (tt_ushort(font%data, font%kern) /= 0) return
         ntables = tt_ushort(font%data, font%kern + 2)
@@ -244,6 +257,206 @@ contains
             off = off + length
         end do
     end function sfnt_kerning
+
+    subroutine gpos_pairs(font, gpos)
+        !! The pair positioning subtables (lookup type 2, or type 9 holding
+        !! type 2) of the lookups the kern feature lists, any script.
+        type(sfnt_t), intent(inout) :: font
+        integer, intent(in) :: gpos
+        integer :: features, lookups, nf, f, feat, nl, j, idx, lk, ltype, nsub, s, sub
+        logical, allocatable :: wanted(:)
+        logical :: first
+        allocate (font%pair_subtables(0))
+        if (gpos <= 0) return
+        if (tt_ushort(font%data, gpos) /= 1) return
+        features = gpos + tt_ushort(font%data, gpos + 6)
+        lookups = gpos + tt_ushort(font%data, gpos + 8)
+        nl = tt_ushort(font%data, lookups)
+        allocate (wanted(0:max(0, nl - 1)))
+        wanted = .false.
+        nf = tt_ushort(font%data, features)
+        do f = 0, nf - 1
+            if (.not. tt_tag_match(font%data, features + 2 + 6 * f, "kern")) cycle
+            feat = features + tt_ushort(font%data, features + 6 + 6 * f)
+            do j = 0, tt_ushort(font%data, feat + 2) - 1
+                idx = tt_ushort(font%data, feat + 4 + 2 * j)
+                if (idx < nl) wanted(idx) = .true.
+            end do
+        end do
+        do j = 0, nl - 1
+            if (.not. wanted(j)) cycle
+            lk = lookups + tt_ushort(font%data, lookups + 2 + 2 * j)
+            ltype = tt_ushort(font%data, lk)
+            nsub = tt_ushort(font%data, lk + 4)
+            first = .true.
+            do s = 0, nsub - 1
+                sub = lk + tt_ushort(font%data, lk + 6 + 2 * s)
+                if (ltype == 9) then
+                    if (tt_ushort(font%data, sub + 2) /= 2) cycle
+                    sub = sub + tt_ulong(font%data, sub + 4)
+                else if (ltype /= 2) then
+                    cycle
+                end if
+                if (first) then
+                    font%pair_subtables = [font%pair_subtables, sub]
+                else
+                    font%pair_subtables = [font%pair_subtables, -sub]
+                end if
+                first = .false.
+            end do
+        end do
+    end subroutine gpos_pairs
+
+    integer function gpos_kerning(font, left, right) result(k)
+        !! The x advance GPOS's kern lookups give the first glyph of a pair:
+        !! each lookup's first subtable that covers the pair applies.
+        type(sfnt_t), intent(in) :: font
+        integer, intent(in) :: left, right
+        integer :: j, sub, v
+        logical :: done, found
+        k = 0
+        done = .false.
+        do j = 1, size(font%pair_subtables)
+            sub = font%pair_subtables(j)
+            ! a new lookup starts with a positive entry
+            if (sub > 0) done = .false.
+            if (done) cycle
+            call pair_value(font, abs(sub), left, right, v, found)
+            if (found) then
+                k = k + v
+                done = .true.
+            end if
+        end do
+    end function gpos_kerning
+
+    subroutine pair_value(font, sub, left, right, v, found)
+        !! A PairPos subtable's x advance for the first glyph (format 1:
+        !! pairs of glyphs, format 2: pairs of classes).
+        type(sfnt_t), intent(in) :: font
+        integer, intent(in) :: sub, left, right
+        integer, intent(out) :: v
+        logical, intent(out) :: found
+        integer :: fmt, cov, vf1, vf2, size1, size2, pset, n, lo, hi, mid, g, rec, c1, c2, n2
+        v = 0
+        found = .false.
+        fmt = tt_ushort(font%data, sub)
+        cov = coverage_index(font, sub + tt_ushort(font%data, sub + 2), left)
+        if (cov < 0) return
+        vf1 = tt_ushort(font%data, sub + 4)
+        vf2 = tt_ushort(font%data, sub + 6)
+        size1 = 2 * popcnt(iand(vf1, 255))
+        size2 = 2 * popcnt(iand(vf2, 255))
+        if (fmt == 1) then
+            if (cov >= tt_ushort(font%data, sub + 8)) return
+            pset = sub + tt_ushort(font%data, sub + 10 + 2 * cov)
+            n = tt_ushort(font%data, pset)
+            lo = 0
+            hi = n - 1
+            do while (lo <= hi)
+                mid = (lo + hi) / 2
+                rec = pset + 2 + mid * (2 + size1 + size2)
+                g = tt_ushort(font%data, rec)
+                if (g == right) then
+                    v = x_advance(font, rec + 2, vf1)
+                    found = .true.
+                    return
+                else if (g < right) then
+                    lo = mid + 1
+                else
+                    hi = mid - 1
+                end if
+            end do
+        else if (fmt == 2) then
+            c1 = class_of(font, sub + tt_ushort(font%data, sub + 8), left)
+            c2 = class_of(font, sub + tt_ushort(font%data, sub + 10), right)
+            n2 = tt_ushort(font%data, sub + 14)
+            if (c1 >= tt_ushort(font%data, sub + 12) .or. c2 >= n2) return
+            rec = sub + 16 + (c1 * n2 + c2) * (size1 + size2)
+            v = x_advance(font, rec, vf1)
+            ! a covered first glyph ends the lookup, also with no adjustment
+            found = .true.
+        end if
+    end subroutine pair_value
+
+    integer function x_advance(font, rec, vf) result(v)
+        !! The XAdvance of a value record of format vf, 0 without one.
+        type(sfnt_t), intent(in) :: font
+        integer, intent(in) :: rec, vf
+        v = 0
+        if (iand(vf, 4) == 0) return
+        v = tt_short(font%data, rec + 2 * popcnt(iand(vf, 3)))
+    end function x_advance
+
+    integer function coverage_index(font, cov, g) result(idx)
+        !! Glyph g's index in a coverage table, -1 when not covered.
+        type(sfnt_t), intent(in) :: font
+        integer, intent(in) :: cov, g
+        integer :: fmt, n, lo, hi, mid, x, rs, re
+        idx = -1
+        fmt = tt_ushort(font%data, cov)
+        n = tt_ushort(font%data, cov + 2)
+        lo = 0
+        hi = n - 1
+        do while (lo <= hi)
+            mid = (lo + hi) / 2
+            if (fmt == 1) then
+                x = tt_ushort(font%data, cov + 4 + 2 * mid)
+                if (x == g) then
+                    idx = mid
+                    return
+                end if
+                if (x < g) then
+                    lo = mid + 1
+                else
+                    hi = mid - 1
+                end if
+            else
+                rs = tt_ushort(font%data, cov + 4 + 6 * mid)
+                re = tt_ushort(font%data, cov + 6 + 6 * mid)
+                if (g >= rs .and. g <= re) then
+                    idx = tt_ushort(font%data, cov + 8 + 6 * mid) + g - rs
+                    return
+                end if
+                if (re < g) then
+                    lo = mid + 1
+                else
+                    hi = mid - 1
+                end if
+            end if
+        end do
+    end function coverage_index
+
+    integer function class_of(font, cd, g) result(c)
+        !! Glyph g's class in a class definition table, 0 when not listed.
+        type(sfnt_t), intent(in) :: font
+        integer, intent(in) :: cd, g
+        integer :: fmt, start, n, lo, hi, mid, rs, re
+        c = 0
+        fmt = tt_ushort(font%data, cd)
+        if (fmt == 1) then
+            start = tt_ushort(font%data, cd + 2)
+            n = tt_ushort(font%data, cd + 4)
+            if (g >= start .and. g < start + n) c = tt_ushort(font%data, cd + 6 + 2 * (g - start))
+        else if (fmt == 2) then
+            n = tt_ushort(font%data, cd + 2)
+            lo = 0
+            hi = n - 1
+            do while (lo <= hi)
+                mid = (lo + hi) / 2
+                rs = tt_ushort(font%data, cd + 4 + 6 * mid)
+                re = tt_ushort(font%data, cd + 6 + 6 * mid)
+                if (g >= rs .and. g <= re) then
+                    c = tt_ushort(font%data, cd + 8 + 6 * mid)
+                    return
+                end if
+                if (re < g) then
+                    lo = mid + 1
+                else
+                    hi = mid - 1
+                end if
+            end do
+        end if
+    end function class_of
 
     subroutine read_names(font)
         !! Family and style: typographic names (16, 17) before 1 and 2, the
