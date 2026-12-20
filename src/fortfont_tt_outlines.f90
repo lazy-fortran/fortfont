@@ -66,7 +66,7 @@ contains
         end if
     end subroutine tt_close_shape
 
-    subroutine tt_get_glyph_shape(data, loca, glyf, index_to_loc_format, &
+    recursive subroutine tt_get_glyph_shape(data, loca, glyf, index_to_loc_format, &
             num_glyphs, glyph_index, vertices, nvertices)
         !! Extract glyph outline as an array of move/line/curve vertices.
         !! Handles simple glyphs (numberOfContours > 0) and composite glyphs
@@ -301,7 +301,7 @@ contains
             sx, sy, scx, scy, cx, cy)
     end subroutine build_contours
 
-    subroutine parse_composite_glyph(data, g, loca, glyf, &
+    recursive subroutine parse_composite_glyph(data, g, loca, glyf, &
             index_to_loc_format, num_glyphs, vertices, nvertices)
         !! Parse a composite glyph by recursively resolving component glyphs,
         !! applying affine transforms, and concatenating vertex arrays.
