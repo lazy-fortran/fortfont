@@ -268,7 +268,17 @@ contains
                 "apple sd gothic neo")
             list = [character(len=24) :: "Noto Sans CJK KR", "Noto Serif CJK KR"]
         case default
-            allocate (list(0))
+            ! the many cuts of Helvetica (Helvetica Neue, HelveticaNeueLT Std Lt,
+            ! ...), which PowerPoint and Word draw in Arial where missing
+            if (index(lower(trim(family)), "helvetica") == 1) then
+                if (index(lower(family), "narrow") > 0 .or. index(lower(family), "cond") > 0) then
+                    list = [character(len=24) :: "Arial Narrow", "Liberation Sans Narrow", "Nimbus Sans Narrow"]
+                else
+                    list = [character(len=24) :: "Arial", "Liberation Sans", "Nimbus Sans"]
+                end if
+            else
+                allocate (list(0))
+            end if
         end select
     end function font_substitutes
 

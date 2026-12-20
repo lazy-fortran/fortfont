@@ -88,6 +88,9 @@ program test_find
         "Chinese and Japanese fonts by Noto CJK")
     call check(all(font_substitutes("Book Antiqua") == [character(24) :: "P052", "TeX Gyre Pagella"]), &
         "Book Antiqua by the Palatino clones")
+    call check(all(font_substitutes("HelveticaNeueLT Std Lt") == font_substitutes("Helvetica")) .and. &
+        any(font_substitutes("Helvetica Neue Condensed") == "Arial Narrow") .and. size(font_substitutes("Helv")) == 0, &
+        "the cuts of Helvetica as Arial")
     call check(all(font_substitutes("Helvetica") == [character(24) :: "Arial", "Liberation Sans", &
         "Nimbus Sans"]) .and. all(font_substitutes("Carlito") == [character(24) :: "Calibri"]), &
         "Helvetica by Arial as on Windows, Carlito by Calibri")
