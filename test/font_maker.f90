@@ -21,7 +21,7 @@ module font_maker
 
 contains
 
-    function outline_font(upem, legacy, typographic, symbol, gpos) result(font)
+    function outline_font(upem, legacy, typographic, symbol, gpos, italic) result(font)
         !! Glyphs: A a triangle with a triangular hole, B a box, C a ring of
         !! quadratic curves, D a composite of B shifted and C, E empty; a
         !! kerning pair A B. Family Maker Outline, or `legacy` as name 1 with
@@ -34,6 +34,8 @@ contains
         ! also a GPOS kern feature: an extension lookup holding a class pair
         ! subtable that moves A B by -90 per 1000 units
         logical, intent(in), optional :: gpos
+        ! an italic cut (OS/2 fsSelection bit 0)
+        logical, intent(in), optional :: italic
         integer(int8), allocatable :: font(:)
         type(table_t) :: t(10)
         integer(int8), allocatable :: glyf(:), loca(:)
@@ -60,6 +62,9 @@ contains
         end do
         loca = [(u32(offsets(k)), k = 0, 6)]
         t(1) = table_t("OS/2", os2(upem))
+        if (present(italic)) then
+            if (italic) t(1) = table_t("OS/2", os2(upem, .true.))
+        end if
         t(2) = table_t("cmap", cmap())
         if (present(symbol)) then
             if (symbol) t(2) = table_t("cmap", cmap(61440))
@@ -274,13 +279,18 @@ contains
             [(s16(0), k = 1, 4)], s16(0), u16(n)]
     end function hhea
 
-    function os2(upem) result(b)
+    function os2(upem, italic) result(b)
         integer, intent(in) :: upem
+        logical, intent(in), optional :: italic
         integer(int8), allocatable :: b(:)
-        integer :: k
+        integer :: k, selection
+        selection = 64
+        if (present(italic)) then
+            if (italic) selection = 1
+        end if
         b = [u16(4), s16(500), u16(400), u16(5), u16(0), [(s16(0), k = 1, 10)], &
             s16(0), [(int(0, int8), k = 1, 10)], [(u32(0), k = 1, 4)], &
-            [(int(32, int8), k = 1, 4)], u16(64), u16(65), u16(69), s16(8 * upem / 10), &
+            [(int(32, int8), k = 1, 4)], u16(selection), u16(65), u16(69), s16(8 * upem / 10), &
             s16(-2 * upem / 10), s16(upem / 10), u16(8 * upem / 10), u16(2 * upem / 10), &
             u32(1), u32(0), s16(upem / 2), s16(7 * upem / 10), u16(0), u16(32), u16(0)]
     end function os2
