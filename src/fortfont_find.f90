@@ -483,8 +483,10 @@ contains
         if (len(home) > 0) call walk(home // "/Library/Fonts", 0)
         call walk("/Library/Fonts", 0)
         call walk("/System/Library/Fonts", 0)
-        ! the fonts Microsoft Word brings inside its application
+        ! the fonts Microsoft Office brings inside each of its applications
         call walk("/Applications/Microsoft Word.app/Contents/Resources/DFonts", 0)
+        call walk("/Applications/Microsoft PowerPoint.app/Contents/Resources/DFonts", 0)
+        call walk("/Applications/Microsoft Excel.app/Contents/Resources/DFonts", 0)
 #endif
         call collect()
     contains
