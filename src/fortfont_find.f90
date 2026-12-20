@@ -31,6 +31,7 @@ module fortfont_find
     type :: answer_t
         character(len=:), allocatable :: family, style, path, matched
         integer :: pixel_size = 0, face = 0
+        logical :: exact = .false.
     end type answer_t
     type(answer_t), allocatable, save :: answers(:)
     integer, save :: n_answers = 0
@@ -89,7 +90,7 @@ module fortfont_find
 
 contains
 
-    subroutine font_find(family, style, pixel_size, path, face, matched)
+    subroutine font_find(family, style, pixel_size, path, face, matched, exact)
         !! The installed font of `family` (case-insensitive) closest to `style`
         !! (weight and slant), with a bitmap strike of `pixel_size` preferred
         !! when given; `path` is empty when no font has this family. Without a
@@ -100,6 +101,10 @@ contains
         character(len=:), allocatable, intent(out) :: path
         integer, intent(out) :: face
         character(len=:), allocatable, intent(out), optional :: matched
+        ! whether the font found has the slant asked for and a weight within
+        ! a step of it
+        logical, intent(out), optional :: exact
+        logical :: hit
         character(*), parameter :: SANS(6) = [character(16) :: "Noto Sans", "DejaVu Sans", &
             "Liberation Sans", "Segoe UI", "Helvetica Neue", "Arial"]
         character(*), parameter :: MONO(6) = [character(16) :: "Noto Sans Mono", &
@@ -111,6 +116,8 @@ contains
         face = 0
         found = ""
         if (present(matched)) matched = ""
+        if (present(exact)) exact = .false.
+        hit = .false.
         call font_index()
         do k = 1, n_answers
             if (answers(k)%pixel_size /= pixel_size) cycle
@@ -118,10 +125,12 @@ contains
             path = answers(k)%path
             face = answers(k)%face
             if (present(matched)) matched = answers(k)%matched
+            if (present(exact)) exact = answers(k)%exact
             return
         end do
         call lookup()
         if (present(matched)) matched = found
+        if (present(exact)) exact = hit
         if (.not. allocated(answers)) allocate (answers(32))
         if (n_answers == size(answers)) then
             allocate (grown(2 * n_answers))
@@ -130,7 +139,7 @@ contains
         end if
         n_answers = n_answers + 1
         answers(n_answers) = answer_t(family=family, style=style, path=path, matched=found, &
-            pixel_size=pixel_size, face=face)
+            pixel_size=pixel_size, face=face, exact=hit)
     contains
         subroutine lookup()
         select case (lower(trim(family)))
@@ -178,6 +187,7 @@ contains
                     path = fonts(k)%path
                     face = fonts(k)%face
                     found = fonts(k)%family
+                    hit = (fonts(k)%italic .eqv. want_italic) .and. abs(fonts(k)%weight - want_weight) <= 100
                 end if
             end do
         end subroutine best
@@ -276,6 +286,12 @@ contains
                 else
                     list = [character(len=24) :: "Arial", "Liberation Sans", "Nimbus Sans"]
                 end if
+            else if (index(lower(family), "narrow") > 0 .or. index(lower(family), "condensed") > 0 .or. &
+                index(lower(family), " cond") > 0 .or. index(lower(trim(family)), "tw cen mt") == 1) then
+                ! a narrow or condensed cut (Tw Cen MT is narrow throughout):
+                ! a narrow sans keeps its lines
+                list = [character(len=24) :: "Arial Narrow", "Liberation Sans Narrow", "Nimbus Sans Narrow", &
+                    "DejaVu Sans Condensed"]
             else
                 allocate (list(0))
             end if
@@ -291,12 +307,26 @@ contains
         character(len=:), allocatable, intent(out) :: path, used
         integer, intent(out) :: face
         character(len=24), allocatable :: subs(:)
-        character(len=:), allocatable :: generic
-        integer :: k
+        character(len=:), allocatable :: generic, sub_path
+        integer :: k, sub_face
+        logical :: exact
         used = family
-        call font_find(family, style, 0, path, face)
-        if (len(path) > 0) return
+        call font_find(family, style, 0, path, face, exact=exact)
         subs = font_substitutes(family)
+        if (len(path) > 0) then
+            ! a family installed without the italic or bold asked for (one
+            ! cut copied from elsewhere): a substitute that has it
+            if (exact) return
+            do k = 1, size(subs)
+                call font_find(trim(subs(k)), style, 0, sub_path, sub_face, exact=exact)
+                if (len(sub_path) == 0 .or. .not. exact) cycle
+                path = sub_path
+                face = sub_face
+                used = trim(subs(k))
+                return
+            end do
+            return
+        end if
         do k = 1, size(subs)
             used = trim(subs(k))
             call font_find(used, style, 0, path, face)

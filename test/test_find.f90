@@ -57,6 +57,10 @@ program test_find
     call write_file(root // "/data/fonts/display.ttf", outline_font(1000, "Maker Display", &
         [character(16) :: "Maker Outline", "Display"]))
     call write_file(root // "/data/fonts/carlito.ttf", outline_font(1000, "Carlito"))
+    ! Cambria installed without its italic, Caladea with it
+    call write_file(root // "/data/fonts/cambria.ttf", outline_font(1000, "Cambria"))
+    call write_file(root // "/data/fonts/caladea-italic.ttf", outline_font(1000, "Caladea Italic", &
+        [character(16) :: "Caladea", "Italic"], italic=.true.))
     call font_index_rebuild()
 
     call font_find("maker OUTLINE", "Regular", 0, path, face, matched)
@@ -96,6 +100,13 @@ program test_find
         "Helvetica by Arial as on Windows, Carlito by Calibri")
     call font_find_office("Calibri", "Regular", path, face, matched)
     call check(ends_with(path, "/carlito.ttf") .and. matched == "Carlito", "Carlito for Calibri")
+    call font_find_office("Cambria", "Italic", path, face, matched)
+    call check(ends_with(path, "/caladea-italic.ttf") .and. matched == "Caladea", &
+        "a substitute's italic for a family installed without one")
+    call font_find_office("Cambria", "Regular", path, face, matched)
+    call check(ends_with(path, "/cambria.ttf") .and. matched == "Cambria", "the family itself where it has the cut")
+    call check(any(font_substitutes("Tw Cen MT Condensed") == "Arial Narrow") .and. &
+        any(font_substitutes("Tw Cen MT") == "Liberation Sans Narrow"), "narrow cuts by a narrow sans")
     call font_find_office("Maker Outline", "Regular", path, face, matched)
     call check(ends_with(path, "/outline.ttf") .and. matched == "Maker Outline", "an installed family itself")
     call font_find_office("No Such Office Font", "Regular", path, face, matched)
