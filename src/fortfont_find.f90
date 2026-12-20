@@ -101,8 +101,9 @@ contains
         character(len=:), allocatable, intent(out) :: path
         integer, intent(out) :: face
         character(len=:), allocatable, intent(out), optional :: matched
-        ! whether the font found has the slant asked for and a weight within
-        ! a step of it
+        ! whether the font found has the slant asked for (a missing weight is
+        ! drawn from the family's nearest, as PowerPoint emboldens Calibri
+        ! Light)
         logical, intent(out), optional :: exact
         logical :: hit
         character(*), parameter :: SANS(6) = [character(16) :: "Noto Sans", "DejaVu Sans", &
@@ -187,7 +188,7 @@ contains
                     path = fonts(k)%path
                     face = fonts(k)%face
                     found = fonts(k)%family
-                    hit = (fonts(k)%italic .eqv. want_italic) .and. abs(fonts(k)%weight - want_weight) <= 100
+                    hit = fonts(k)%italic .eqv. want_italic
                 end if
             end do
         end subroutine best
@@ -314,8 +315,8 @@ contains
         call font_find(family, style, 0, path, face, exact=exact)
         subs = font_substitutes(family)
         if (len(path) > 0) then
-            ! a family installed without the italic or bold asked for (one
-            ! cut copied from elsewhere): a substitute that has it
+            ! a family installed without the italic asked for (one cut
+            ! copied from elsewhere): a substitute that has it
             if (exact) return
             do k = 1, size(subs)
                 call font_find(trim(subs(k)), style, 0, sub_path, sub_face, exact=exact)
