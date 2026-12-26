@@ -5,6 +5,8 @@ program test_find
     !! and refreshed when a file appears.
     use iso_c_binding, only: c_int, c_char, c_null_char
     use iso_fortran_env, only: int8
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create, folder_remove_tree
     use fortfont_find, only: font_find, font_index_rebuild, font_substitutes, font_find_office
     use font_maker, only: outline_font, bitmap_font, colour_font
     implicit none
@@ -14,20 +16,12 @@ program test_find
             character(kind=c_char), intent(in) :: name(*), value(*)
             integer(c_int), value :: overwrite
         end function
-        integer(c_int) function mkdir(path, mode) bind(C, name="mkdir")
-            import :: c_int, c_char
-            character(kind=c_char), intent(in) :: path(*)
-            integer(c_int), value :: mode
-        end function
-        integer(c_int) function rmdir(path) bind(C, name="rmdir")
-            import :: c_int, c_char
-            character(kind=c_char), intent(in) :: path(*)
-        end function
     end interface
     character(len=:), allocatable :: root, path, matched
     integer :: failures, checked, face, k
+    type(status_t) :: status
     character(len=256) :: tmp
-    character(len=:), allocatable :: files(:), dirs(:)
+    character(len=:), allocatable :: dirs(:)
 
     failures = 0
     checked = 0
@@ -36,14 +30,10 @@ program test_find
     root = trim(tmp) // "/fortfont-test-find"
     dirs = [character(len=len(root) + 16) :: root, root // "/data", root // "/data/fonts", &
         root // "/data/fonts/sub", root // "/cache"]
-    files = [character(len=len(root) + 32) :: root // "/data/fonts/outline.ttf", &
-        root // "/data/fonts/sub/bitmap11.otb", root // "/data/fonts/sub/bitmap16.otb", &
-        root // "/data/fonts/colour.ttf", root // "/data/fonts/display.ttf", &
-        root // "/data/fonts/sub/bitmap20.otb", root // "/data/fonts/carlito.ttf", &
-        root // "/cache/fortfont-index.txt"]
-    call clean()
+    call folder_remove_tree(root, status)
     do k = 1, size(dirs)
-        if (mkdir(trim(dirs(k)) // c_null_char, int(o'755', c_int)) /= 0) continue
+        call folder_create(trim(dirs(k)), status)
+        call check(status%ok(), "folder for the test made")
     end do
     if (setenv("FORTFONT_PATH" // c_null_char, root // "/data/fonts" // c_null_char, 1) /= 0 .or. &
         setenv("XDG_CACHE_HOME" // c_null_char, root // "/cache" // c_null_char, 1) /= 0) &
@@ -120,23 +110,11 @@ program test_find
     call font_find("Maker Outline", "", 0, path, face)
     call check(ends_with(path, "/outline.ttf"), "old fonts still found")
 
-    call clean()
+    call folder_remove_tree(root, status)
     write (*, '(a, i0, a, i0, a)') "find: ", checked, " checks, ", failures, " failures"
     if (failures > 0) error stop 1
 
 contains
-
-    subroutine clean()
-        !! The files and folders of an earlier run, deepest first.
-        integer :: k, u, ios
-        do k = 1, size(files)
-            open (newunit=u, file=trim(files(k)), status="old", iostat=ios)
-            if (ios == 0) close (u, status="delete")
-        end do
-        do k = size(dirs), 1, -1
-            if (rmdir(trim(dirs(k)) // c_null_char) /= 0) continue
-        end do
-    end subroutine clean
 
     subroutine check(ok, what)
         logical, intent(in) :: ok
