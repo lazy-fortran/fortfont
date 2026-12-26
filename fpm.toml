@@ -17,13 +17,4 @@ source-form = "free"
 
 [dependencies]
 fortimg = { git = "https://github.com/lazy-fortran/fortimg.git", rev = "1051e4db01d67e20da66a5a037c84ab2b36b3396" }
-
-[preprocess]
-cpp.suffixes = ["f90"]
-
-[features]
-platform.macos.preprocess.cpp.macros = ["__APPLE__"]
-platform.windows.preprocess.cpp.macros = ["_WIN32"]
-
-[profiles]
-default = ["platform"]
+fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "e5bd1bdcabea8c1adf078aa4ecb78d6529d586fc" }

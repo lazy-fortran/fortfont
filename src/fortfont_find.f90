@@ -4,9 +4,10 @@ module fortfont_find
     !! only the headers of each file are read (table directory, name, OS/2 and
     !! bitmap strike sizes), and the result is kept in a cache file that is
     !! refreshed for files whose size changed or that appeared.
-    use iso_c_binding, only: c_ptr, c_char, c_null_char, c_associated, c_f_pointer, c_int, &
-        c_null_ptr
     use iso_fortran_env, only: int8, int64
+    use fortstd_status, only: status_t
+    use fortstd_string, only: string_list_t
+    use fortstd_system, only: folder_create, folder_list, system_name, KIND_FOLDER, KIND_LINK
     implicit none
     private
     public :: font_entry_t, font_find, font_index, font_index_rebuild, font_substitutes, font_find_office
@@ -36,57 +37,6 @@ module fortfont_find
     type(answer_t), allocatable, save :: answers(:)
     integer, save :: n_answers = 0
     character(*), parameter :: CACHE_VERSION = "fortfont-index 3"
-
-    interface
-        type(c_ptr) function opendir(name) &
-#ifdef _WIN32
-                bind(C, name="fortfont_opendir")
-#else
-            bind(C, name="opendir")
-#endif
-            import :: c_ptr, c_char
-            character(kind=c_char), intent(in) :: name(*)
-        end function
-        type(c_ptr) function readdir(dir) &
-#ifdef _WIN32
-                bind(C, name="fortfont_readdir")
-#else
-            bind(C, name="readdir")
-#endif
-            import :: c_ptr
-            type(c_ptr), value :: dir
-        end function
-        integer(c_int) function closedir(dir) &
-#ifdef _WIN32
-                bind(C, name="fortfont_closedir")
-#else
-            bind(C, name="closedir")
-#endif
-            import :: c_ptr, c_int
-            type(c_ptr), value :: dir
-        end function
-        integer(c_int) function c_mkdir(path, mode) &
-#ifdef _WIN32
-                bind(C, name="fortfont_mkdir")
-#else
-            bind(C, name="mkdir")
-#endif
-            import :: c_int, c_char
-            character(kind=c_char), intent(in) :: path(*)
-            integer(c_int), value :: mode
-        end function
-    end interface
-
-#ifdef _WIN32
-    integer, parameter :: DIRENT_TYPE = 0, DIRENT_NAME = 0
-#elif defined(__APPLE__)
-    ! struct dirent of 64-bit-inode macOS: d_type at 20, d_name at 21.
-    integer, parameter :: DIRENT_TYPE = 20, DIRENT_NAME = 21
-#else
-    ! struct dirent of glibc and musl on 64-bit Linux: d_type at 18, d_name at 19.
-    integer, parameter :: DIRENT_TYPE = 18, DIRENT_NAME = 19
-#endif
-    integer, parameter :: DT_UNKNOWN = 0, DT_DIR = 4, DT_LNK = 10
 
 contains
 
@@ -443,11 +393,7 @@ contains
         paths = env("FORTFONT_PATH")
         if (len(paths) > 0) then
             do while (len(paths) > 0)
-#ifdef _WIN32
-                k = index(paths, ";")
-#else
-                k = index(paths, ":")
-#endif
+                k = index(paths, merge(";", ":", system_name() == "windows"))
                 if (k == 0) k = len(paths) + 1
                 if (k > 1) call walk(paths(:k - 1), 0)
                 paths = paths(min(k + 1, len(paths) + 1):)
@@ -461,33 +407,33 @@ contains
         if (len(data) == 0 .and. len(home) > 0) data = home // "/.local/share"
         if (len(data) > 0) call walk(data // "/fonts", 0)
         if (len(home) > 0) call walk(home // "/.fonts", 0)
-#ifdef _WIN32
-        data = env("WINDIR")
-        if (len(data) == 0) data = "C:/Windows"
-        call walk(data // "/Fonts", 0)
-        data = env("LOCALAPPDATA")
-        if (len(data) > 0) call walk(data // "/Microsoft/Windows/Fonts", 0)
-        ! Office's cloud fonts, which Word downloads when a document uses
-        ! them (Aptos, Gill Sans MT, Parchment, ...), a folder per family
-        if (len(data) > 0) call walk(data // "/Microsoft/FontCache/4/CloudFonts", 0)
-        ! the fonts Microsoft Office brings for its own use
-        data = env("ProgramFiles")
-        if (len(data) == 0) data = "C:/Program Files"
-        call walk(data // "/Microsoft Office/root/vfs/Fonts/private", 0)
-        data = env("ProgramFiles(x86)")
-        if (len(data) > 0) call walk(data // "/Microsoft Office/root/vfs/Fonts/private", 0)
-#endif
+        if (system_name() == "windows") then
+            data = env("WINDIR")
+            if (len(data) == 0) data = "C:/Windows"
+            call walk(data // "/Fonts", 0)
+            data = env("LOCALAPPDATA")
+            if (len(data) > 0) call walk(data // "/Microsoft/Windows/Fonts", 0)
+            ! Office's cloud fonts, which Word downloads when a document uses
+            ! them (Aptos, Gill Sans MT, Parchment, ...), a folder per family
+            if (len(data) > 0) call walk(data // "/Microsoft/FontCache/4/CloudFonts", 0)
+            ! the fonts Microsoft Office brings for its own use
+            data = env("ProgramFiles")
+            if (len(data) == 0) data = "C:/Program Files"
+            call walk(data // "/Microsoft Office/root/vfs/Fonts/private", 0)
+            data = env("ProgramFiles(x86)")
+            if (len(data) > 0) call walk(data // "/Microsoft Office/root/vfs/Fonts/private", 0)
+        end if
         call walk("/usr/share/fonts", 0)
         call walk("/usr/local/share/fonts", 0)
-#ifdef __APPLE__
-        if (len(home) > 0) call walk(home // "/Library/Fonts", 0)
-        call walk("/Library/Fonts", 0)
-        call walk("/System/Library/Fonts", 0)
-        ! the fonts Microsoft Office brings inside each of its applications
-        call walk("/Applications/Microsoft Word.app/Contents/Resources/DFonts", 0)
-        call walk("/Applications/Microsoft PowerPoint.app/Contents/Resources/DFonts", 0)
-        call walk("/Applications/Microsoft Excel.app/Contents/Resources/DFonts", 0)
-#endif
+        if (system_name() == "macos") then
+            if (len(home) > 0) call walk(home // "/Library/Fonts", 0)
+            call walk("/Library/Fonts", 0)
+            call walk("/System/Library/Fonts", 0)
+            ! the fonts Microsoft Office brings inside each of its applications
+            call walk("/Applications/Microsoft Word.app/Contents/Resources/DFonts", 0)
+            call walk("/Applications/Microsoft PowerPoint.app/Contents/Resources/DFonts", 0)
+            call walk("/Applications/Microsoft Excel.app/Contents/Resources/DFonts", 0)
+        end if
         call collect()
     contains
         subroutine collect()
@@ -506,27 +452,24 @@ contains
         recursive subroutine walk(dir, depth)
             character(*), intent(in) :: dir
             integer, intent(in) :: depth
-            type(c_ptr) :: d, e
-            character(len=:), allocatable :: name, full
-            integer :: kind
+            type(string_list_t) :: names
+            integer, allocatable :: kinds(:)
+            type(status_t) :: status
+            character(len=:), allocatable :: full
+            integer :: k
             if (depth > 8) return
-            d = opendir(dir // c_null_char)
-            if (.not. c_associated(d)) return
-            do
-                e = readdir(d)
-                if (.not. c_associated(e)) exit
-                call entry_of(e, name, kind)
-                if (name == "." .or. name == "..") cycle
-                full = dir // "/" // name
-                ! Font files by name; anything else that may be a folder is
-                ! opened as one (opendir fails harmlessly on files).
-                if (is_font_name(name) .and. kind /= DT_DIR) then
+            call folder_list(dir, names, kinds, status)
+            if (.not. status%ok()) return
+            do k = 1, names%n
+                full = dir // "/" // names%items(k)%s
+                ! Font files by name; a link may lead to a folder and is
+                ! listed as one, which fails harmlessly on files.
+                if (is_font_name(names%items(k)%s) .and. kinds(k) /= KIND_FOLDER) then
                     call add(full)
-                else if (kind == DT_DIR .or. kind == DT_UNKNOWN .or. kind == DT_LNK) then
+                else if (kinds(k) == KIND_FOLDER .or. kinds(k) == KIND_LINK) then
                     call walk(full, depth + 1)
                 end if
             end do
-            if (closedir(d) /= 0) continue
         end subroutine walk
 
         subroutine add(path)
@@ -541,30 +484,6 @@ contains
             found(n) = path
         end subroutine add
     end subroutine list_font_files
-
-    subroutine entry_of(e, name, kind)
-        !! d_name and d_type of a struct dirent.
-        type(c_ptr), intent(in) :: e
-        character(len=:), allocatable, intent(out) :: name
-        integer, intent(out) :: kind
-        character(kind=c_char), pointer :: bytes(:)
-        integer :: k
-        call c_f_pointer(e, bytes, [DIRENT_NAME + 256])
-#ifdef _WIN32
-        kind = DT_UNKNOWN
-#else
-        kind = iachar(bytes(DIRENT_TYPE + 1))
-#endif
-        k = 0
-        do while (k < 256)
-            if (bytes(DIRENT_NAME + k + 1) == c_null_char) exit
-            k = k + 1
-        end do
-        name = repeat(" ", k)
-        do k = 1, len(name)
-            name(k:k) = bytes(DIRENT_NAME + k)
-        end do
-    end subroutine entry_of
 
     logical function is_font_name(name)
         character(*), intent(in) :: name
@@ -813,10 +732,12 @@ contains
         type(font_entry_t), intent(in) :: entries(:)
         integer :: u, ios, k, j
         character(len=:), allocatable :: path, line, dir
+        type(status_t) :: status
         character(len=16) :: num
         path = cache_path()
         dir = path(:index(path, "/", back=.true.) - 1)
-        call make_dirs(dir)
+        call folder_create(dir, status, permissions=int(o"755"), parents=.true.)
+        if (.not. status%ok()) return
         open (newunit=u, file=path, status="replace", action="write", iostat=ios)
         if (ios /= 0) return
         write (u, '(a)') CACHE_VERSION
@@ -835,18 +756,6 @@ contains
         end do
         close (u)
     end subroutine write_cache
-
-    subroutine make_dirs(dir)
-        !! The folder and its missing parents (mode 0755).
-        character(*), intent(in) :: dir
-        integer :: k
-        do k = 2, len(dir)
-            if (dir(k:k) == "/") then
-                if (c_mkdir(dir(:k - 1) // c_null_char, int(o'755', c_int)) /= 0) continue
-            end if
-        end do
-        if (c_mkdir(dir // c_null_char, int(o'755', c_int)) /= 0) continue
-    end subroutine make_dirs
 
     function next_field(rest, sep) result(field)
         character(len=:), allocatable, intent(inout) :: rest
