@@ -1595,7 +1595,7 @@ contains
                 e%failed = .true.
                 return
             end if
-            call run(e, e%fdefs(fn)%prog, e%fdefs(fn)%start, .true.)
+            call run(e, (e%fdefs(fn)%prog), e%fdefs(fn)%start, .true.)
         end subroutine call_function
 
         ! ---- point instructions

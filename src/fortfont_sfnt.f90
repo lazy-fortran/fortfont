@@ -2,7 +2,7 @@ module fortfont_sfnt
     !! The tables of an sfnt font (TrueType, OpenType bitmap, collections) that
     !! text rendering needs: character map, metrics, names, outlines and
     !! embedded bitmap strikes (EBLC/EBDT monochrome or grey, CBLC/CBDT colour).
-    use iso_fortran_env, only: int8, int32
+    use iso_fortran_env, only: int8
     use fortfont_tt_binary, only: tt_byte, tt_ushort, tt_short, tt_ulong, tt_tag_match
     use fortfont_tt_tables, only: tt_find_table, tt_get_font_offset_for_index
     use fortfont_tt_cmap, only: tt_find_glyph_index

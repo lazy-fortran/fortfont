@@ -3,7 +3,7 @@ module fortfont
     !! size, with FreeType's metric rounding (26.6 fixed point), so layouts
     !! measured against FreeType keep their positions.
     use iso_fortran_env, only: int8, int64, dp => real64
-    use fortfont_sfnt, only: sfnt_t, strike_t, sbit_t, sfnt_open, sfnt_glyph, sfnt_advance, &
+    use fortfont_sfnt, only: sfnt_t, sbit_t, sfnt_open, sfnt_glyph, sfnt_advance, &
         sfnt_faces, sfnt_bitmap, sfnt_kerning
     use fortfont_tt_outlines, only: tt_vertex_t, tt_get_glyph_shape
     use fortfont_cff, only: cff_t, cff_open, cff_glyph_shape
