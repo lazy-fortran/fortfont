@@ -7,7 +7,7 @@ module fortfont_tt_binary
 
     private
     public :: tt_byte, tt_ushort, tt_short, tt_ulong
-    public :: tt_tag_match, tt_load_file
+    public :: tt_tag_match
 
 contains
 
@@ -58,39 +58,5 @@ contains
                 tt_byte(data, offset + 2) == iachar(tag(3:3)) .and. &
                 tt_byte(data, offset + 3) == iachar(tag(4:4))
     end function tt_tag_match
-
-    function tt_load_file(filename, data, file_size) result(success)
-        !! Load entire file into a byte array via stream I/O.
-        character(len=*), intent(in) :: filename
-        integer(int8), allocatable, intent(out) :: data(:)
-        integer, intent(out) :: file_size
-        logical :: success
-        integer :: unit_num, ios
-        logical :: exists
-
-        success = .false.
-        file_size = 0
-
-        inquire(file=filename, exist=exists, size=file_size)
-        if (.not. exists .or. file_size <= 0) return
-
-        allocate(data(file_size))
-        open(newunit=unit_num, file=filename, access='stream', &
-                form='unformatted', status='old', iostat=ios)
-        if (ios /= 0) then
-            file_size = 0
-            return
-        end if
-
-        read(unit_num, iostat=ios) data
-        close(unit_num)
-
-        if (ios /= 0) then
-            file_size = 0
-            return
-        end if
-
-        success = .true.
-    end function tt_load_file
 
 end module fortfont_tt_binary

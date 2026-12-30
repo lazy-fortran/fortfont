@@ -7,7 +7,9 @@ module fortfont_find
     use iso_fortran_env, only: int8, int64
     use fortstd_status, only: status_t
     use fortstd_string, only: string_list_t
-    use fortstd_system, only: folder_create, folder_list, system_name, KIND_FOLDER, KIND_LINK
+    use fortstd_system, only: folder_create, folder_list, system_name, KIND_FOLDER, KIND_LINK, file_t, &
+        file_info_t, file_info, file_open, file_close, OPEN_READ
+    use fortfont_files, only: read_bytes
     implicit none
     private
     public :: font_entry_t, font_find, font_index, font_index_rebuild, font_substitutes, font_find_office
@@ -423,6 +425,7 @@ contains
             data = env("ProgramFiles(x86)")
             if (len(data) > 0) call walk(data // "/Microsoft Office/root/vfs/Fonts/private", 0)
         end if
+        if (system_name() == "fortos") call walk("/opt/fortos/fonts", 0)
         call walk("/usr/share/fonts", 0)
         call walk("/usr/local/share/fonts", 0)
         if (system_name() == "macos") then
@@ -437,6 +440,8 @@ contains
         call collect()
     contains
         subroutine collect()
+            type(file_info_t) :: info
+            type(status_t) :: status
             m = 1
             do k = 1, n
                 m = max(m, len_trim(found(k)))
@@ -445,7 +450,9 @@ contains
             allocate (sizes(n))
             do k = 1, n
                 files(k) = trim(found(k))
-                inquire (file=trim(found(k)), size=sizes(k))
+                call file_info(trim(found(k)), info, status)
+                sizes(k) = -1
+                if (status%ok()) sizes(k) = int(min(info%size, int(huge(1), int64)))
             end do
         end subroutine collect
 
@@ -504,40 +511,36 @@ contains
         integer, intent(in) :: file_size
         type(font_entry_t), allocatable, intent(inout) :: out(:)
         integer, intent(inout) :: n
-        integer :: u, ios, nfaces, k, start
-        integer(int8) :: head(16)
-        open (newunit=u, file=path, access="stream", form="unformatted", status="old", &
-            action="read", iostat=ios)
-        if (ios /= 0) return
-        read (u, pos=1, iostat=ios) head(1:12)
-        if (ios /= 0) then
-            close (u)
-            return
-        end if
-        if (all(head(1:4) == int([116, 116, 99, 102], int8))) then
+        integer :: nfaces, k, start
+        integer(int8) :: head(12)
+        type(file_t) :: file
+        type(status_t) :: status
+        call file_open(file, path, OPEN_READ, status)
+        if (.not. status%ok()) return
+        if (.not. read_bytes(file, 1, head)) then
+            nfaces = 0
+        else if (all(head(1:4) == int([116, 116, 99, 102], int8))) then
             nfaces = be32(head, 9)
             do k = 0, min(nfaces, 64) - 1
-                start = read32(u, 13 + 4 * k)
-                call read_face(u, start, k)
+                start = read32(file, 13 + 4 * k)
+                call read_face(start, k)
             end do
         else
-            call read_face(u, 0, 0)
+            call read_face(0, 0)
         end if
-        close (u)
+        call file_close(file, status)
     contains
-        subroutine read_face(u, start, face)
-            integer, intent(in) :: u, start, face
+        subroutine read_face(start, face)
+            integer, intent(in) :: start, face
             type(font_entry_t) :: e
             integer :: ntables, t, tag_off, offset, length, name_off, name_len, os2_off, os2_len
             integer :: loc_off, eblc_off, cblc_off, glyf_off
             integer(int8), allocatable :: dir(:), blob(:)
             character(4) :: tag
-            integer :: ios2
-            ntables = read16(u, start + 5)
+            ntables = read16(file, start + 5)
             if (ntables <= 0 .or. ntables > 200) return
             allocate (dir(16 * ntables))
-            read (u, pos=start + 13, iostat=ios2) dir
-            if (ios2 /= 0) return
+            if (.not. read_bytes(file, start + 13, dir)) return
             name_off = 0
             name_len = 0
             os2_off = 0
@@ -568,8 +571,7 @@ contains
             end do
             if (name_off == 0 .or. name_len <= 0 .or. name_off + name_len > file_size) return
             allocate (blob(name_len))
-            read (u, pos=name_off + 1, iostat=ios2) blob
-            if (ios2 /= 0) return
+            if (.not. read_bytes(file, name_off + 1, blob)) return
             e%legacy = name_record(blob, 1)
             e%family = name_record(blob, 16)
             if (len(e%family) == 0) e%family = e%legacy
@@ -577,14 +579,14 @@ contains
             if (len(e%style) == 0) e%style = name_record(blob, 2)
             if (len(e%family) == 0) return
             if (os2_off > 0 .and. os2_len >= 64) then
-                e%weight = read16(u, os2_off + 5)
-                e%italic = iand(read16(u, os2_off + 63), 1) /= 0
+                e%weight = read16(file, os2_off + 5)
+                e%italic = iand(read16(file, os2_off + 63), 1) /= 0
             else
                 call style_wanted(e%style, e%weight, e%italic)
             end if
             allocate (e%ppems(0))
             loc_off = max(eblc_off, cblc_off)
-            if (loc_off > 0) e%ppems = strike_sizes(u, loc_off)
+            if (loc_off > 0) e%ppems = strike_sizes(file, loc_off)
             ! scalable: outlines, or colour bitmaps, which are drawn scaled
             e%outlines = glyf_off > 0 .or. cblc_off > 0
             e%path = path
@@ -596,15 +598,16 @@ contains
         end subroutine read_face
     end subroutine read_font_headers
 
-    function strike_sizes(u, at) result(ppems)
-        integer, intent(in) :: u, at
+    function strike_sizes(file, at) result(ppems)
+        type(file_t), intent(in) :: file
+        integer, intent(in) :: at
         integer, allocatable :: ppems(:)
         integer :: n, k
         integer(int8) :: b(1)
-        n = read32(u, at + 5)
+        n = read32(file, at + 5)
         allocate (ppems(max(0, min(n, 64))))
         do k = 1, size(ppems)
-            read (u, pos=at + 8 + 48 * (k - 1) + 45 + 1) b
+            if (.not. read_bytes(file, at + 8 + 48 * (k - 1) + 45 + 1, b)) b = 0
             ppems(k) = iand(int(b(1)), 255)
         end do
     end function strike_sizes
@@ -786,22 +789,20 @@ contains
 
     ! --- helpers ----------------------------------------------------------------
 
-    integer function read16(u, pos)
-        integer, intent(in) :: u, pos
+    integer function read16(file, pos)
+        type(file_t), intent(in) :: file
+        integer, intent(in) :: pos
         integer(int8) :: b(2)
-        integer :: ios
-        read (u, pos=pos, iostat=ios) b
         read16 = 0
-        if (ios == 0) read16 = be16(b, 1)
+        if (read_bytes(file, pos, b)) read16 = be16(b, 1)
     end function read16
 
-    integer function read32(u, pos)
-        integer, intent(in) :: u, pos
+    integer function read32(file, pos)
+        type(file_t), intent(in) :: file
+        integer, intent(in) :: pos
         integer(int8) :: b(4)
-        integer :: ios
-        read (u, pos=pos, iostat=ios) b
         read32 = 0
-        if (ios == 0) read32 = be32(b, 1)
+        if (read_bytes(file, pos, b)) read32 = be32(b, 1)
     end function read32
 
     pure integer function hash(s)

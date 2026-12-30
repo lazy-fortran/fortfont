@@ -3,6 +3,7 @@ module fortfont
     !! size, with FreeType's metric rounding (26.6 fixed point), so layouts
     !! measured against FreeType keep their positions.
     use iso_fortran_env, only: int8, int64, dp => real64
+    use fortfont_files, only: load_bytes
     use fortfont_sfnt, only: sfnt_t, sbit_t, sfnt_open, sfnt_glyph, sfnt_advance, &
         sfnt_faces, sfnt_bitmap, sfnt_kerning
     use fortfont_tt_outlines, only: tt_vertex_t, tt_get_glyph_shape
@@ -77,16 +78,8 @@ contains
         integer, intent(in) :: pixels
         integer, intent(in), optional :: face
         integer(int8), allocatable :: data(:)
-        integer :: u, n, ios
-        ok = .false.
-        open (newunit=u, file=path, access="stream", form="unformatted", status="old", &
-            action="read", iostat=ios)
-        if (ios /= 0) return
-        inquire (unit=u, size=n)
-        allocate (data(max(n, 0)))
-        if (n > 0) read (u, iostat=ios) data
-        close (u)
-        if (ios /= 0) return
+        ok = load_bytes(path, data)
+        if (.not. ok) return
         ok = font_open(font, data, pixels, face)
     end function font_open_file
 
