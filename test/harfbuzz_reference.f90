@@ -7,7 +7,8 @@ module harfbuzz_reference
     implicit none
     private
     public :: harfbuzz_open, hb_t, hb_load, hb_glyph, hb_constant, hb_italics, hb_top_accent, &
-        hb_extended, hb_kern, hb_variants, hb_assembly, hb_overlap, hb_extents, hb_part_t
+        hb_extended, hb_kern, hb_variants, hb_assembly, hb_overlap, hb_extents, hb_part_t, &
+        hb_sequence
 
     integer(c_int), parameter :: DIR_LTR = 4, DIR_TTB = 6
 
@@ -91,6 +92,29 @@ module harfbuzz_reference
             type(c_ptr), value :: font
             integer(c_int), value :: dir
         end function
+        type(c_ptr) function fn_buffer() bind(C)
+            import :: c_ptr
+        end function
+        subroutine fn_buffer_do(buffer) bind(C)
+            import :: c_ptr
+            type(c_ptr), value :: buffer
+        end subroutine
+        subroutine fn_add(buffer, text, length, offset, count) bind(C)
+            import :: c_ptr, c_int32_t, c_int
+            type(c_ptr), value :: buffer
+            integer(c_int32_t), intent(in) :: text(*)
+            integer(c_int), value :: length, offset, count
+        end subroutine
+        subroutine fn_shape(font, buffer, features, count) bind(C)
+            import :: c_ptr, c_int
+            type(c_ptr), value :: font, buffer, features
+            integer(c_int), value :: count
+        end subroutine
+        type(c_ptr) function fn_infos(buffer, count) bind(C)
+            import :: c_ptr, c_int
+            type(c_ptr), value :: buffer
+            integer(c_int), intent(out) :: count
+        end function
         integer(c_int) function fn_extents(font, glyph, extents) bind(C)
             import :: c_ptr, c_int32_t, c_int, hb_extents_c
             type(c_ptr), value :: font
@@ -124,6 +148,12 @@ module harfbuzz_reference
     procedure(fn_variants), pointer :: hb_ot_math_get_glyph_variants => null()
     procedure(fn_assembly), pointer :: hb_ot_math_get_glyph_assembly => null()
     procedure(fn_overlap), pointer :: hb_ot_math_get_min_connector_overlap => null()
+    procedure(fn_buffer), pointer :: hb_buffer_create => null()
+    procedure(fn_buffer_do), pointer :: hb_buffer_guess_segment_properties => null()
+    procedure(fn_buffer_do), pointer :: hb_buffer_destroy => null()
+    procedure(fn_add), pointer :: hb_buffer_add_codepoints => null()
+    procedure(fn_shape), pointer :: hb_shape => null()
+    procedure(fn_infos), pointer :: hb_buffer_get_glyph_infos => null()
     procedure(fn_extents), pointer :: hb_font_get_glyph_extents => null()
 
 contains
@@ -150,6 +180,13 @@ contains
         call c_f_procpointer(sym("hb_ot_math_get_glyph_assembly"), hb_ot_math_get_glyph_assembly)
         call c_f_procpointer(sym("hb_ot_math_get_min_connector_overlap"), &
             hb_ot_math_get_min_connector_overlap)
+        call c_f_procpointer(sym("hb_buffer_create"), hb_buffer_create)
+        call c_f_procpointer(sym("hb_buffer_guess_segment_properties"), &
+            hb_buffer_guess_segment_properties)
+        call c_f_procpointer(sym("hb_buffer_destroy"), hb_buffer_destroy)
+        call c_f_procpointer(sym("hb_buffer_add_codepoints"), hb_buffer_add_codepoints)
+        call c_f_procpointer(sym("hb_shape"), hb_shape)
+        call c_f_procpointer(sym("hb_buffer_get_glyph_infos"), hb_buffer_get_glyph_infos)
         call c_f_procpointer(sym("hb_font_get_glyph_extents"), hb_font_get_glyph_extents)
     contains
         type(c_funptr) function sym(name)
@@ -177,6 +214,25 @@ contains
         g = 0
         if (hb_font_get_nominal_glyph(h%font, int(codepoint, c_int32_t), gg) /= 0) g = gg
     end function hb_glyph
+
+    integer function hb_sequence(h, codepoints) result(g)
+        !! The one glyph shaping gives for code points, 0 if they stay several.
+        type(hb_t), intent(in) :: h
+        integer, intent(in) :: codepoints(:)
+        type(c_ptr) :: buffer, infos
+        integer(c_int) :: n
+        integer(c_int32_t), pointer :: info(:)
+        buffer = hb_buffer_create()
+        n = size(codepoints)
+        call hb_buffer_add_codepoints(buffer, int(codepoints, c_int32_t), n, 0_c_int, n)
+        call hb_buffer_guess_segment_properties(buffer)
+        call hb_shape(h%font, buffer, c_null_ptr, 0_c_int)
+        infos = hb_buffer_get_glyph_infos(buffer, n)
+        call c_f_pointer(infos, info, [max(1, n)]) ! hb_glyph_info_t begins with the glyph
+        g = 0
+        if (n == 1) g = info(1)
+        call hb_buffer_destroy(buffer)
+    end function hb_sequence
 
     integer function hb_constant(h, which)
         type(hb_t), intent(in) :: h

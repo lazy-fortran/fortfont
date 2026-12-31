@@ -26,6 +26,8 @@ end if
   equal FreeType's and the desktop's. Fonts that FreeType auto-hints (no
   `fpgm`, at most 7 bytes of `prep`) stay unhinted. CFF outlines, such as Noto
   Sans CJK, are fitted vertically by their stems and alignment zones.
+- One glyph for a sequence of characters (`font_sequence_glyph`): flags, skin
+  tones, joined emoji and keycaps, by the ligatures of the font's `GSUB` table.
 - Sizes in 64ths of a pixel (`font_set_char_size`), as FT_Set_Char_Size.
 - Bold and italic made from a regular font (`font_set_style`) where a family has
   no such face: emboldened as FreeType does and slanted as cairo does.
@@ -64,5 +66,5 @@ chicago95's bitmap fonts and hinted More Perfect DOS VGA, Liberation Sans and
 Mono, Times New Roman, Roboto, TeX Gyre Termes and Noto Sans and Serif CJK. The `MATH` tables of Latin Modern Math,
 Noto Sans Math and DejaVu Math TeX Gyre, where installed, equal HarfBuzz's
 (`libharfbuzz.so.0`, opened at run time, test only) for every constant and
-glyph, and so do the glyphs' ink boxes. Font discovery runs on a font folder the
+glyph, and so do the glyphs' ink boxes and Noto Color Emoji's glyphs for sequences. Font discovery runs on a font folder the
 test writes.

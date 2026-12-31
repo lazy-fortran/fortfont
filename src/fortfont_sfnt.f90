@@ -32,6 +32,7 @@ module fortfont_sfnt
         integer :: start = 0, cmap = 0, head = 0, hhea = 0, hmtx = 0, loca = 0, glyf = 0
         integer :: maxp = 0, os2 = 0, name = 0, kern = 0, ebdt = 0, cbdt = 0, cff = 0
         integer :: math = 0 ! the MATH table, 0 without
+        integer :: gsub = 0 ! the GSUB table, 0 without
         ! the pair positioning subtables of GPOS's kern feature, in lookup
         ! order, with each lookup's first subtable marked (positive) and the
         ! others following it negated; empty without GPOS kerning
@@ -106,6 +107,7 @@ contains
         font%kern = table("kern")
         font%cff = table("CFF ")
         font%math = table("MATH")
+        font%gsub = table("GSUB")
         call gpos_pairs(font, table("GPOS"))
         if (font%head == 0 .or. font%maxp == 0 .or. font%cmap == 0) return
         font%units_per_em = tt_ushort(data, font%head + 18)

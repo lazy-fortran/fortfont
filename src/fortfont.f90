@@ -18,6 +18,7 @@ module fortfont
         math_top_accent, math_extended_shape, math_kern, math_variants, math_assembly, &
         math_min_overlap
     use fortimg, only: image_t, png_decode, image_convert, IMG_OK
+    use fortfont_ligatures, only: gsub_ligate
     implicit none
     private
     public :: font_t, glyph_t, font_open, font_open_file, font_set_size, font_set_char_size, &
@@ -27,7 +28,7 @@ module fortfont
         font_faces_in_file
     public :: sfnt_t
     ! glyph indices, for the unencoded glyphs math fonts stretch with
-    public :: font_glyph_index, font_glyph_at, font_advance_units, font_glyph_extents
+    public :: font_glyph_index, font_sequence_glyph, font_glyph_at, font_advance_units, font_glyph_extents
     public :: math_part_t, font_has_math, font_math_constant, font_math_italics_correction, &
         font_math_top_accent, font_math_extended_shape, font_math_kern, font_math_variants, &
         font_math_assembly, font_math_min_overlap
@@ -44,6 +45,7 @@ module fortfont
     type :: font_t
         type(sfnt_t) :: sfnt
         integer :: size = 0 ! pixels per em
+        integer :: size26 = 0 ! the same as asked for, 26.6
         integer :: strike = 0 ! embedded bitmap strike in use, 0 for outlines
         integer :: ascent = 0, descent = 0, height = 0, line_skip = 0
         integer :: depth = 0 ! below the baseline, in whole pixels
@@ -135,7 +137,8 @@ contains
         integer :: k, best
         integer(int64) :: upem, em
         font%size = max(1, (size26 + 32) / 64)
-        em = max(1, size26)
+        font%size26 = max(1, size26)
+        em = font%size26
         if (font%sfnt%glyf > 0) then
             if (btest(tt_ushort(font%sfnt%data, font%sfnt%head + 16), 3)) em = 64 * font%size
         end if
@@ -318,6 +321,28 @@ contains
         g = sfnt_glyph(font%sfnt, codepoint)
     end function font_glyph_index
 
+    integer function font_sequence_glyph(font, codepoints) result(g)
+        !! The one glyph a font draws several code points with, such as a flag
+        !! or a joined emoji; 0 if it has none for them. Variation selectors
+        !! the font does not know are left out.
+        type(font_t), intent(in) :: font
+        integer, intent(in) :: codepoints(:)
+        integer :: glyphs(size(codepoints)), k, n
+        n = 0
+        do k = 1, size(codepoints)
+            g = sfnt_glyph(font%sfnt, codepoints(k))
+            if (g == 0) then
+                if (codepoints(k) >= int(z'FE00') .and. codepoints(k) <= int(z'FE0F')) cycle
+                return
+            end if
+            n = n + 1
+            glyphs(n) = g
+        end do
+        call gsub_ligate(font%sfnt%data, font%sfnt%gsub, glyphs, n)
+        g = 0
+        if (n == 1) g = glyphs(1)
+    end function font_sequence_glyph
+
     integer function font_advance_units(font, g) result(adv)
         !! The advance of glyph index g in font units.
         type(font_t), intent(in) :: font
@@ -477,15 +502,47 @@ contains
         if (.not. ok) return
         call image_convert(img, 4)
         ! Colour strikes come in one size: scale the picture to the font size.
-        f = real(font%size, dp) / max(1, font%sfnt%strikes(font%strike)%ppem)
+        f = font%size26 / (64.0_dp * max(1, font%sfnt%strikes(font%strike)%ppem))
         glyph%colour = .true.
-        glyph%width = max(1, nint(img%width * f))
-        glyph%height = max(1, nint(img%height * f))
-        glyph%left = nint(sbit%left * f)
-        glyph%top = nint(sbit%top * f)
+        glyph%left = floor(sbit%left * f)
+        glyph%top = ceiling(sbit%top * f)
+        glyph%width = max(1, ceiling((sbit%left + img%width) * f) - glyph%left)
+        glyph%height = max(1, glyph%top - floor((sbit%top - img%height) * f))
         glyph%advance = nint(sbit%advance * f)
-        glyph%rgba = box_scale(img%pixels, glyph%width, glyph%height)
+        glyph%rgba = scaled_picture(img%pixels, f, glyph%left / f - sbit%left, &
+            sbit%top - glyph%top / f, glyph%width, glyph%height)
     end function bitmap_glyph
+
+    function scaled_picture(pixels, f, x0, y0, w, h) result(out)
+        !! A straight RGBA picture times f, as w x h pixels from the
+        !! point (x0, y0) of the picture on: every pixel is the mean of the area
+        !! it covers, clear outside the picture, so that edges keep their places.
+        integer(int8), intent(in) :: pixels(:, :, :)
+        real(dp), intent(in) :: f, x0, y0
+        integer, intent(in) :: w, h
+        integer(int8) :: out(4, w, h)
+        real(dp) :: sum4(4), wx, wy, alpha, x, y
+        integer :: i, j, k, l
+        do j = 1, h
+            y = y0 + (j - 1) / f
+            do i = 1, w
+                x = x0 + (i - 1) / f
+                sum4 = 0.0_dp
+                do l = max(1, floor(y) + 1), min(size(pixels, 3), ceiling(y + 1 / f))
+                    wy = min(real(l, dp), y + 1 / f) - max(real(l - 1, dp), y)
+                    do k = max(1, floor(x) + 1), min(size(pixels, 2), ceiling(x + 1 / f))
+                        wx = min(real(k, dp), x + 1 / f) - max(real(k - 1, dp), x)
+                        alpha = wx * wy * iand(int(pixels(4, k, l)), 255)
+                        sum4(1:3) = sum4(1:3) + alpha * iand(int(pixels(1:3, k, l)), 255)
+                        sum4(4) = sum4(4) + alpha
+                    end do
+                end do
+                if (sum4(4) > 0.0_dp) sum4(1:3) = sum4(1:3) / sum4(4)
+                sum4(4) = sum4(4) * f * f
+                out(:, i, j) = int(min(255, nint(sum4)), int8)
+            end do
+        end do
+    end function scaled_picture
 
     subroutine outline_glyph(font, g, glyph)
         !! The outline scaled to 26.6 fixed point as FreeType scales it, its box
@@ -640,37 +697,6 @@ contains
             end do
         end if
     end function glyph_overlaps
-
-    function box_scale(src, w, h) result(out)
-        !! RGBA scaled to w x h by averaging the source pixels each one covers.
-        integer(int8), intent(in) :: src(:, :, :)
-        integer, intent(in) :: w, h
-        integer(int8) :: out(4, w, h)
-        integer :: x, y, sx0, sx1, sy0, sy1, i, j, c, n
-        integer :: acc(4)
-        do y = 1, h
-            sy0 = (y - 1) * size(src, 3) / h + 1
-            sy1 = max(sy0, y * size(src, 3) / h)
-            do x = 1, w
-                sx0 = (x - 1) * size(src, 2) / w + 1
-                sx1 = max(sx0, x * size(src, 2) / w)
-                acc = 0
-                n = 0
-                do j = sy0, sy1
-                    do i = sx0, sx1
-                        do c = 1, 4
-                            acc(c) = acc(c) + iand(int(src(c, i, j)), 255)
-                        end do
-                        n = n + 1
-                    end do
-                end do
-                do c = 1, 4
-                    out(c, x, y) = int((acc(c) + n / 2) / n - 256 * (((acc(c) + n / 2) / n) / 128), &
-                        int8)
-                end do
-            end do
-        end do
-    end function box_scale
 
     ! --- FreeType's fixed-point arithmetic ----------------------------------
 
