@@ -17,7 +17,7 @@ source-form = "free"
 
 [dependencies]
 fortimg = { git = "https://github.com/lazy-fortran/fortimg.git", rev = "68af295c1a034f5fd9705b3ceb99ad7da15fd56a" }
-fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "6ecef9d0ccc33817b6fc8398061ef749d118e2e1" }
+fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "4a5692868d1cf2e279aa5e3b9e01747ed76a7e2c" }
 
 [extra.fo]
 raise-pins = true

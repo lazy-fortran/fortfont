@@ -8,7 +8,7 @@ module fortfont_find
     use fortstd_status, only: status_t
     use fortstd_string, only: string_list_t
     use fortstd_system, only: folder_create, folder_list, system_name, KIND_FOLDER, KIND_LINK, file_t, &
-        file_info_t, file_info, file_open, file_close, OPEN_READ
+        file_info_t, file_info, file_open, file_close, file_write_all, OPEN_READ
     use fortfont_files, only: read_bytes
     implicit none
     private
@@ -323,7 +323,7 @@ contains
         integer, allocatable :: sizes(:), slot(:), next(:)
         type(font_entry_t), allocatable :: cached(:), fresh(:)
         integer :: k, j, h, nslots, n
-        logical :: hit
+        logical :: hit, is_new
         if (loaded) return
         call list_font_files(files, sizes)
         call read_cache(cached)
@@ -338,6 +338,7 @@ contains
         end do
         allocate (fresh(4 * size(files) + 16))
         n = 0
+        is_new = .false.
         do k = 1, size(files)
             hit = .false.
             j = slot(modulo(hash(trim(files(k))), nslots))
@@ -348,12 +349,14 @@ contains
                 end if
                 j = next(j)
             end do
-            if (.not. hit) call read_font_headers(trim(files(k)), sizes(k), fresh, n)
+            if (hit) cycle
+            call read_font_headers(trim(files(k)), sizes(k), fresh, n)
+            is_new = .true.
         end do
         if (allocated(fonts)) deallocate (fonts)
         allocate (fonts(n))
         fonts = fresh(1:n)
-        call write_cache(fonts)
+        if (is_new .or. n /= size(cached)) call write_cache(fonts)
         loaded = .true.
     contains
         subroutine push(e)
@@ -700,6 +703,7 @@ contains
             ! path TAB face TAB size TAB weight TAB italic TAB outlines TAB family TAB style
             ! TAB legacy TAB ppems
             rest = trim(line)
+            if (.not. has_all_fields(rest)) cycle ! cut off: the font is read again
             e%path = next_field(rest)
             ios = 0
             do k = 1, 5
@@ -733,17 +737,15 @@ contains
 
     subroutine write_cache(entries)
         type(font_entry_t), intent(in) :: entries(:)
-        integer :: u, ios, k, j
-        character(len=:), allocatable :: path, line, dir
+        integer :: k, j
+        character(len=:), allocatable :: path, line, dir, text
         type(status_t) :: status
         character(len=16) :: num
         path = cache_path()
         dir = path(:index(path, "/", back=.true.) - 1)
         call folder_create(dir, status, permissions=int(o"755"), parents=.true.)
         if (.not. status%ok()) return
-        open (newunit=u, file=path, status="replace", action="write", iostat=ios)
-        if (ios /= 0) return
-        write (u, '(a)') CACHE_VERSION
+        text = CACHE_VERSION // new_line("a")
         do k = 1, size(entries)
             associate (e => entries(k))
                 line = e%path // achar(9) // itoa(e%face) // achar(9) // itoa(e%size) // &
@@ -755,10 +757,17 @@ contains
                     line = line // trim(num) // ","
                 end do
             end associate
-            write (u, '(a)') line
+            text = text // line // new_line("a")
         end do
-        close (u)
+        ! In one step, as other programs may read or write it now.
+        call file_write_all(path, text, status)
     end subroutine write_cache
+
+    pure logical function has_all_fields(line)
+        character(*), intent(in) :: line
+        integer :: k
+        has_all_fields = count([(line(k:k) == achar(9), k=1, len(line))]) == 9
+    end function has_all_fields
 
     function next_field(rest, sep) result(field)
         character(len=:), allocatable, intent(inout) :: rest
