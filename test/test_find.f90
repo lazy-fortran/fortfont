@@ -54,7 +54,7 @@ program test_find
         [character(16) :: "Caladea", "Italic"], italic=.true.))
     ! A cache with a whole line and one that was cut off.
     open (newunit=u, file=root // "/cache/fortfont-index.txt", status="replace")
-    write (u, '(a)') "fortfont-index 3"
+    write (u, '(a)') "fortfont-index 4"
     call note(root // "/data/fonts/carlito.ttf", "Noted" // tab // "Regular" // tab // "Noted" // tab)
     call note(root // "/data/fonts/outline.ttf", "Mak")
     close (u)

@@ -38,7 +38,7 @@ module fortfont_find
     end type answer_t
     type(answer_t), allocatable, save :: answers(:)
     integer, save :: n_answers = 0
-    character(*), parameter :: CACHE_VERSION = "fortfont-index 3"
+    character(*), parameter :: CACHE_VERSION = "fortfont-index 4"
 
 contains
 
