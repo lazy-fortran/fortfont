@@ -6,7 +6,7 @@ module freetype_reference
     use iso_fortran_env, only: int8, int16, int32, int64
     implicit none
     private
-    public :: freetype_open, ft_face_t, ft_face_open, ft_set_size, ft_load, ft_glyph_t, &
+    public :: freetype_open, ft_face_t, ft_face_open, ft_set_size, ft_set_size26, ft_load, ft_glyph_t, &
         ft_metrics, ft_units, ft_kerning, ft_kerning_units, ft_fast_advance, &
         ft_load_styled
 
@@ -39,6 +39,12 @@ module freetype_reference
             import :: c_int, c_ptr
             type(c_ptr), value :: face
             integer(c_int), value :: w, h
+        end function
+        integer(c_int) function fn_set_char_size(face, w, h, x_dpi, y_dpi) bind(C)
+            import :: c_int, c_ptr, c_long
+            type(c_ptr), value :: face
+            integer(c_long), value :: w, h
+            integer(c_int), value :: x_dpi, y_dpi
         end function
         integer(c_int) function fn_select_size(face, index) bind(C)
             import :: c_int, c_ptr
@@ -102,6 +108,7 @@ module freetype_reference
     procedure(fn_init), pointer :: FT_Init_FreeType => null()
     procedure(fn_new_memory_face), pointer :: FT_New_Memory_Face => null()
     procedure(fn_set_pixel_sizes), pointer :: FT_Set_Pixel_Sizes => null()
+    procedure(fn_set_char_size), pointer :: FT_Set_Char_Size => null()
     procedure(fn_select_size), pointer :: FT_Select_Size => null()
     procedure(fn_load_char), pointer :: FT_Load_Char => null()
     procedure(fn_char_index), pointer :: FT_Get_Char_Index => null()
@@ -122,6 +129,7 @@ contains
         call c_f_procpointer(dlsym(lib, "FT_Init_FreeType" // c_null_char), FT_Init_FreeType)
         call c_f_procpointer(dlsym(lib, "FT_New_Memory_Face" // c_null_char), FT_New_Memory_Face)
         call c_f_procpointer(dlsym(lib, "FT_Set_Pixel_Sizes" // c_null_char), FT_Set_Pixel_Sizes)
+        call c_f_procpointer(dlsym(lib, "FT_Set_Char_Size" // c_null_char), FT_Set_Char_Size)
         call c_f_procpointer(dlsym(lib, "FT_Select_Size" // c_null_char), FT_Select_Size)
         call c_f_procpointer(dlsym(lib, "FT_Load_Char" // c_null_char), FT_Load_Char)
         call c_f_procpointer(dlsym(lib, "FT_Get_Char_Index" // c_null_char), FT_Get_Char_Index)
@@ -160,6 +168,14 @@ contains
             ok = FT_Set_Pixel_Sizes(f%face, 0_c_int, int(pixels, c_int)) == 0
         end if
     end function ft_set_size
+
+    logical function ft_set_size26(f, size26) result(ok)
+        !! The size per em in 26.6 pixels.
+        type(ft_face_t), intent(in) :: f
+        integer, intent(in) :: size26
+        ok = c_associated(f%face)
+        if (ok) ok = FT_Set_Char_Size(f%face, 0_c_long, int(size26, c_long), 72_c_int, 72_c_int) == 0
+    end function ft_set_size26
 
     logical function scalable(f)
         type(ft_face_t), intent(in) :: f

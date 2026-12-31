@@ -24,7 +24,9 @@ end if
 - Hinting (`font_set_hinting`): the font's TrueType instructions run as in
   FreeType's default interpreter (version 40, grey-scale), so hinted glyphs
   equal FreeType's and the desktop's. Fonts that FreeType auto-hints (no
-  `fpgm`, at most 7 bytes of `prep`) stay unhinted.
+  `fpgm`, at most 7 bytes of `prep`) stay unhinted. CFF outlines, such as Noto
+  Sans CJK, are fitted vertically by their stems and alignment zones.
+- Sizes in 64ths of a pixel (`font_set_char_size`), as FT_Set_Char_Size.
 - Bold and italic made from a regular font (`font_set_style`) where a family has
   no such face: emboldened as FreeType does and slanted as cairo does.
 - Embedded bitmaps: monochrome and grey strikes (EBLC/EBDT, as in `.otb`
@@ -59,7 +61,7 @@ only): metrics, advances, kerning and glyph boxes equal, bitmap and colour
 glyphs equal, outline coverage within 24 of 255. The system's DejaVu Sans and
 DejaVu Sans Mono are compared as well, unhinted and hinted, and where installed
 chicago95's bitmap fonts and hinted More Perfect DOS VGA, Liberation Sans and
-Mono, Times New Roman and Roboto. The `MATH` tables of Latin Modern Math,
+Mono, Times New Roman, Roboto, TeX Gyre Termes and Noto Sans and Serif CJK. The `MATH` tables of Latin Modern Math,
 Noto Sans Math and DejaVu Math TeX Gyre, where installed, equal HarfBuzz's
 (`libharfbuzz.so.0`, opened at run time, test only) for every constant and
 glyph, and so do the glyphs' ink boxes. Font discovery runs on a font folder the

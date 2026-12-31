@@ -20,8 +20,8 @@ module fortfont
     use fortimg, only: image_t, png_decode, image_convert, IMG_OK
     implicit none
     private
-    public :: font_t, glyph_t, font_open, font_open_file, font_set_size, font_set_hinting, &
-        font_set_style, &
+    public :: font_t, glyph_t, font_open, font_open_file, font_set_size, font_set_char_size, &
+        font_set_hinting, font_set_style, &
         font_has, &
         font_glyph, font_advance, font_advance26, font_glyph_box, font_kerning, font_kerning_units, &
         font_faces_in_file
@@ -46,9 +46,12 @@ module fortfont
         integer :: size = 0 ! pixels per em
         integer :: strike = 0 ! embedded bitmap strike in use, 0 for outlines
         integer :: ascent = 0, descent = 0, height = 0, line_skip = 0
+        integer :: depth = 0 ! below the baseline, in whole pixels
         integer(int64) :: x_scale = 0, y_scale = 0 ! 16.16, as FreeType's size metrics
         !! The font's own hinting instructions run (font_set_hinting).
         logical :: hinted = .false.
+        !! CFF outlines placed by their stems and zones (font_set_hinting).
+        logical :: hinted_cff = .false.
         !! Glyphs made heavier or slanted (font_set_style).
         logical :: embolden = .false., slant = .false.
         type(hinter_t) :: hinter
@@ -92,10 +95,12 @@ contains
         !! FreeType's default interpreter runs them for grey-scale text (the
         !! desktop's text): vertically fitted to the pixel grid, horizontally
         !! exact. Fonts that FreeType auto-hints instead (no fpgm, at most 7
-        !! bytes of prep) stay unhinted.
+        !! bytes of prep) stay unhinted. CFF outlines are fitted vertically by the
+        !! stems and alignment zones they declare, as FreeType's CFF engine does.
         type(font_t), intent(inout) :: font
         logical, intent(in) :: on
         font%hinted = .false.
+        font%hinted_cff = on .and. font%cff%ok
         if (.not. on .or. .not. font%sfnt%outlines .or. font%sfnt%glyf == 0) return
         call hinter_setup(font%hinter, font%sfnt%data, font%sfnt%start, font%sfnt%loca, &
             font%sfnt%glyf, font%sfnt%loc_format, font%sfnt%num_glyphs, font%sfnt%hmtx, &
@@ -119,9 +124,21 @@ contains
         !! font takes a strike of exactly this size when it has one (as FreeType).
         type(font_t), intent(inout) :: font
         integer, intent(in) :: pixels
+        call font_set_char_size(font, 64 * max(1, pixels))
+    end subroutine font_set_size
+
+    subroutine font_set_char_size(font, size26)
+        !! The size per em in 26.6 pixels, as FT_Set_Char_Size takes it: bitmaps
+        !! and TrueType fonts that ask for it (head flag 3) get whole pixels.
+        type(font_t), intent(inout) :: font
+        integer, intent(in) :: size26
         integer :: k, best
-        integer(int64) :: upem
-        font%size = max(1, pixels)
+        integer(int64) :: upem, em
+        font%size = max(1, (size26 + 32) / 64)
+        em = max(1, size26)
+        if (font%sfnt%glyf > 0) then
+            if (btest(tt_ushort(font%sfnt%data, font%sfnt%head + 16), 3)) em = 64 * font%size
+        end if
         font%strike = 0
         best = 0
         if (allocated(font%sfnt%strikes)) then
@@ -146,6 +163,7 @@ contains
             associate (s => font%sfnt%strikes(best))
                 font%ascent = s%ascender
                 font%descent = s%descender
+                font%depth = -s%descender
                 font%height = s%ascender - s%descender
                 font%line_skip = font%height
                 font%x_scale = div_fix(int(s%ppem, int64) * 64, upem)
@@ -156,10 +174,11 @@ contains
         if (best > 0) font%strike = best
         ! FreeType: y_scale = FT_DivFix(ppem << 6, units_per_em), then the
         ! scaled metrics rounded up to whole pixels as SDL_ttf reads them.
-        font%x_scale = div_fix(int(font%size, int64) * 64, upem)
+        font%x_scale = div_fix(em, upem)
         font%y_scale = font%x_scale
         font%ascent = ceil26(mul_fix(int(font%sfnt%ascender, int64), font%y_scale))
         font%descent = ceil26(mul_fix(int(font%sfnt%descender, int64), font%y_scale))
+        font%depth = ceil26(mul_fix(int(-font%sfnt%descender, int64), font%y_scale))
         font%height = ceil26(mul_fix(int(font%sfnt%ascender - font%sfnt%descender, int64), &
             font%y_scale))
         font%line_skip = ceil26(mul_fix(int(font%sfnt%ascender - font%sfnt%descender + &
@@ -168,7 +187,7 @@ contains
             call hinter_size(font%hinter, font%size, font%y_scale)
             font%hinted = font%hinter%sized
         end if
-    end subroutine font_set_size
+    end subroutine font_set_char_size
 
     logical function font_has(font, codepoint)
         type(font_t), intent(in) :: font
@@ -490,7 +509,9 @@ contains
         glyph%advance = round26(mul_fix(int(a, int64), font%x_scale))
         hinted = .false.
         if (font%hinted) call hinter_glyph(font%hinter, g, font%x_scale, v, nv, hinted)
-        if (.not. hinted) then
+        if (font%hinted_cff) then
+            call cff_glyph_shape(font%sfnt%data, font%cff, g, v, nv, font%y_scale)
+        else if (.not. hinted) then
             call glyph_shape(font, g, v, nv)
             do k = 1, nv
                 v(k)%x = int(mul_fix(int(v(k)%x, int64), font%x_scale))

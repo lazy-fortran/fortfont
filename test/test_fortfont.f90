@@ -32,8 +32,9 @@ program test_fortfont
         "/usr/share/fonts/TTF/Roboto-Regular.ttf"]
     ! OpenType fonts with CFF outlines, where installed: a Latin font and a
     ! CID-keyed collection of Chinese, Japanese and Korean characters.
-    character(*), parameter :: OPTIONAL_CFF_FONTS(2) = [character(64) :: &
+    character(*), parameter :: OPTIONAL_CFF_FONTS(3) = [character(64) :: &
         "/usr/share/fonts/tex-gyre/texgyretermes-regular.otf", &
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", &
         "/usr/share/fonts/noto-cjk/NotoSerifCJK-Regular.ttc"]
     integer(int8), allocatable :: cff_data(:)
     integer :: worst_coverage, found_system, j
@@ -72,6 +73,8 @@ program test_fortfont
             call compare_hinted(trim(SYSTEM_FONTS(k)), read_file(trim(SYSTEM_FONTS(k))), px, &
                 [(j, j = 32, 126), 228, 246, 252, 223, 8364])
         end do
+        call compare_hinted(trim(SYSTEM_FONTS(k)), read_file(trim(SYSTEM_FONTS(k))), 14, &
+            [(j, j = 32, 126)], part=42)
     end do
     do k = 1, size(OPTIONAL_HINTED_FONTS)
         inquire (file=trim(OPTIONAL_HINTED_FONTS(k)), exist=exists)
@@ -80,6 +83,8 @@ program test_fortfont
             call compare_hinted(trim(OPTIONAL_HINTED_FONTS(k)), &
                 read_file(trim(OPTIONAL_HINTED_FONTS(k))), px, [(j, j = 32, 126)])
         end do
+        call compare_hinted(trim(OPTIONAL_HINTED_FONTS(k)), &
+            read_file(trim(OPTIONAL_HINTED_FONTS(k))), 18, [(j, j = 32, 126)], part=42)
     end do
     do k = 1, size(SYSTEM_FONTS)
         inquire (file=trim(SYSTEM_FONTS(k)), exist=exists)
@@ -101,7 +106,11 @@ program test_fortfont
         do px = 9, 24, 5
             call compare_outlines(trim(OPTIONAL_CFF_FONTS(k)), cff_data, px, &
                 [(j, j = 33, 126), 228, 20013, 25991, 23435, 12354, 44032], .false.)
+            call compare_hinted(trim(OPTIONAL_CFF_FONTS(k)), cff_data, px, &
+                [(j, j = 33, 126), 228, (19968 + 37 * j, j = 0, 500), (12354 + j, j = 0, 40), 44032])
         end do
+        call compare_hinted(trim(OPTIONAL_CFF_FONTS(k)), cff_data, 18, &
+            [(j, j = 33, 126), 20013, 25991, 23435, 12354, 44032], part=42)
     end do
     ! Real bitmap and colour fonts, where installed: chicago95 (classic theme)
     ! and Noto Color Emoji; the generated fonts cover their formats everywhere.
@@ -209,12 +218,15 @@ contains
             font_kerning_units(font, 65, 66) /= 0, trim(what) // ": kerning in font units")
     end subroutine compare_outlines
 
-    subroutine compare_hinted(name, data, px, codepoints)
+    subroutine compare_hinted(name, data, px, codepoints, part)
         !! fortfont with the font's instructions against FreeType's default
         !! hinting: the same glyph box, coverage within the tolerance.
+        !! `part` 64ths of a pixel are added to the size.
         character(*), intent(in) :: name
         integer(int8), intent(in) :: data(:)
         integer, intent(in) :: px, codepoints(:)
+        integer, intent(in), optional :: part
+        integer(int64) :: y_scale, ascender, descender, height
         type(font_t) :: font
         type(ft_face_t) :: face
         type(glyph_t) :: g
@@ -224,9 +236,20 @@ contains
         write (what, '(a, a, i0, a)') name, " hinted at ", px, " px"
         call check(font_open(font, data, px), trim(what) // ": opens")
         call font_set_hinting(font, .true.)
-        call check(font%hinted, trim(what) // ": runs the font's instructions")
+        call check(font%hinted .or. font%hinted_cff, trim(what) // ": runs the font's instructions")
         call check(ft_face_open(face, data), trim(what) // ": FreeType opens")
-        call check(ft_set_size(face, px), trim(what) // ": FreeType size")
+        if (present(part)) then
+            write (what, '(a, a, i0, a, i0, a)') name, " hinted at ", px, " + ", part, "/64 px"
+            call font_set_char_size(font, 64 * px + part)
+            call check(ft_set_size26(face, 64 * px + part), trim(what) // ": FreeType size")
+            call ft_metrics(face, y_scale, ascender, descender, height)
+            ! Of TrueType fonts FreeType reports the metrics before it rounds
+            ! the size, so only their glyphs can be compared.
+            if (font%hinted_cff) call check(font%y_scale == y_scale .and. 64 * font%ascent == ascender &
+                .and. 64 * font%depth == -descender, trim(what) // ": metrics")
+        else
+            call check(ft_set_size(face, px), trim(what) // ": FreeType size")
+        end if
         do k = 1, size(codepoints)
             if (.not. ft_load(face, codepoints(k), FT_LOAD_RENDER + FT_LOAD_DEFAULT, ref)) cycle
             if (.not. font_glyph(font, codepoints(k), g)) cycle
@@ -269,7 +292,7 @@ contains
                 write (what, '(2a, i0, a, 2l2)') path, " at ", px, " px, bold and italic", bold, italic
                 do k = 1, size(codepoints)
                     if (.not. ft_load_styled(face, codepoints(k), merge(FT_LOAD_DEFAULT, &
-                        FT_LOAD_NO_HINTING, font%hinted), bold, italic, ref)) cycle
+                        FT_LOAD_NO_HINTING, font%hinted .or. font%hinted_cff), bold, italic, ref)) cycle
                     if (.not. font_glyph(font, codepoints(k), g)) cycle
                     call check(g%width == ref%width .and. g%height == ref%height .and. &
                         g%left == ref%left .and. g%top == ref%top, trim(what) // ": box of " // &
