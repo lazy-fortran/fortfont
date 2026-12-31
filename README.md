@@ -25,6 +25,8 @@ end if
   FreeType's default interpreter (version 40, grey-scale), so hinted glyphs
   equal FreeType's and the desktop's. Fonts that FreeType auto-hints (no
   `fpgm`, at most 7 bytes of `prep`) stay unhinted.
+- Bold and italic made from a regular font (`font_set_style`) where a family has
+  no such face: emboldened as FreeType does and slanted as cairo does.
 - Embedded bitmaps: monochrome and grey strikes (EBLC/EBDT, as in `.otb`
   bitmap fonts) and colour glyphs (CBLC/CBDT, PNG through
   [fortimg](https://github.com/lazy-fortran/fortimg)).
