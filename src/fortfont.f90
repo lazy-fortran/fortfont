@@ -3,7 +3,7 @@ module fortfont
     !! size, with FreeType's metric rounding (26.6 fixed point), so layouts
     !! measured against FreeType keep their positions.
     use iso_fortran_env, only: int8, int64, dp => real64
-    use fortfont_files, only: load_bytes
+    use fortfont_files, only: file_bytes, memory_bytes
     use fortfont_sfnt, only: sfnt_t, sbit_t, sfnt_open, sfnt_glyph, sfnt_advance, &
         sfnt_faces, sfnt_bitmap, sfnt_kerning
     use fortfont_tt_outlines, only: tt_vertex_t, tt_get_glyph_shape
@@ -68,29 +68,42 @@ contains
     end function font_faces_in_file
 
     logical function font_open(font, data, pixels, face) result(ok)
-        !! A font from the bytes of a font file at `pixels` per em.
+        !! A font from the bytes of a font file at `pixels` per em. One copy of
+        !! them stays until the program ends.
         type(font_t), intent(out) :: font
         integer(int8), intent(in) :: data(:)
         integer, intent(in) :: pixels
         integer, intent(in), optional :: face
-        ok = sfnt_open(font%sfnt, data, face)
+        integer(int8), pointer, contiguous :: bytes(:)
+        call memory_bytes(data, bytes)
+        ok = open_bytes(font, bytes, pixels, face)
+    end function font_open
+
+    logical function font_open_file(font, path, pixels, face) result(ok)
+        !! A font of a file at `pixels` per em. The file stays mapped until the
+        !! program ends, once for all fonts opened from it. It may be replaced
+        !! meanwhile, but not cut off.
+        type(font_t), intent(out) :: font
+        character(*), intent(in) :: path
+        integer, intent(in) :: pixels
+        integer, intent(in), optional :: face
+        integer(int8), pointer, contiguous :: bytes(:)
+        ok = file_bytes(path, bytes)
+        if (ok) ok = open_bytes(font, bytes, pixels, face)
+    end function font_open_file
+
+    logical function open_bytes(font, bytes, pixels, face) result(ok)
+        type(font_t), intent(inout) :: font
+        integer(int8), pointer, contiguous, intent(in) :: bytes(:)
+        integer, intent(in) :: pixels
+        integer, intent(in), optional :: face
+        ok = sfnt_open(font%sfnt, bytes, face)
         if (ok .and. font%sfnt%cff > 0) then
             call cff_open(font%sfnt%data, font%sfnt%cff, font%cff)
             font%sfnt%outlines = font%cff%ok
         end if
         if (ok) call font_set_size(font, pixels)
-    end function font_open
-
-    logical function font_open_file(font, path, pixels, face) result(ok)
-        type(font_t), intent(out) :: font
-        character(*), intent(in) :: path
-        integer, intent(in) :: pixels
-        integer, intent(in), optional :: face
-        integer(int8), allocatable :: data(:)
-        ok = load_bytes(path, data)
-        if (.not. ok) return
-        ok = font_open(font, data, pixels, face)
-    end function font_open_file
+    end function open_bytes
 
     subroutine font_set_hinting(font, on)
         !! Outline glyphs hinted by the font's own TrueType instructions, as
