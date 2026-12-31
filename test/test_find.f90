@@ -18,7 +18,8 @@ program test_find
         end function
     end interface
     character(len=:), allocatable :: root, path, matched
-    integer :: failures, checked, face, k
+    character, parameter :: tab = achar(9)
+    integer :: failures, checked, face, k, u
     type(status_t) :: status
     character(len=256) :: tmp
     character(len=:), allocatable :: dirs(:)
@@ -51,6 +52,16 @@ program test_find
     call write_file(root // "/data/fonts/cambria.ttf", outline_font(1000, "Cambria"))
     call write_file(root // "/data/fonts/caladea-italic.ttf", outline_font(1000, "Caladea Italic", &
         [character(16) :: "Caladea", "Italic"], italic=.true.))
+    ! A cache with a whole line and one that was cut off.
+    open (newunit=u, file=root // "/cache/fortfont-index.txt", status="replace")
+    write (u, '(a)') "fortfont-index 3"
+    call note(root // "/data/fonts/carlito.ttf", "Noted" // tab // "Regular" // tab // "Noted" // tab)
+    call note(root // "/data/fonts/outline.ttf", "Mak")
+    close (u)
+    call font_find("Noted", "", 0, path, face)
+    call check(ends_with(path, "/carlito.ttf"), "the cache is used")
+    call font_find("Maker Outline", "", 0, path, face)
+    call check(ends_with(path, "/outline.ttf"), "a line that was cut off is not")
     call font_index_rebuild()
 
     call font_find("maker OUTLINE", "Regular", 0, path, face, matched)
@@ -115,6 +126,14 @@ program test_find
     if (failures > 0) error stop 1
 
 contains
+
+    subroutine note(font, names)
+        character(*), intent(in) :: font, names
+        integer :: bytes
+        inquire (file=font, size=bytes)
+        write (u, '(2a, i0, 2a)') font, tab // "0" // tab, bytes, &
+            tab // "400" // tab // "0" // tab // "1" // tab, names
+    end subroutine note
 
     subroutine check(ok, what)
         logical, intent(in) :: ok
