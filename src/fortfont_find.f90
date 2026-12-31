@@ -47,7 +47,8 @@ contains
         !! (weight and slant), with a bitmap strike of `pixel_size` preferred
         !! when given; `path` is empty when no font has this family. Without a
         !! pixel size only outline fonts qualify.
-        !! "sans-serif" and "monospace" name the system's default families.
+        !! "sans-serif" and "monospace" name the system's default families, and
+        !! "*" stands for any beginning: "* Nerd Font".
         character(*), intent(in) :: family, style
         integer, intent(in) :: pixel_size
         character(len=:), allocatable, intent(out) :: path
@@ -124,7 +125,12 @@ contains
                     fonts(k)%lfamily = lower(fonts(k)%family)
                     fonts(k)%llegacy = lower(fonts(k)%legacy)
                 end if
-                if (fonts(k)%lfamily /= key .and. fonts(k)%llegacy /= key) cycle
+                if (index(key, "*") == 1) then
+                    if (len(fonts(k)%lfamily) < len(key)) cycle
+                    if (fonts(k)%lfamily(len(fonts(k)%lfamily) - len(key) + 2:) /= key(2:)) cycle
+                else if (fonts(k)%lfamily /= key .and. fonts(k)%llegacy /= key) then
+                    cycle
+                end if
                 ! a request for any size needs a scalable font, not monochrome bitmaps
                 if (pixel_size == 0 .and. .not. fonts(k)%outlines) cycle
                 score = abs(fonts(k)%weight - want_weight)

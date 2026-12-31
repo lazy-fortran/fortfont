@@ -5,7 +5,7 @@ program test_fortfont
     !! small tolerance (both compute exact area coverage, in different order).
     !! Hinted by the fonts' own TrueType instructions, glyphs equal FreeType's
     !! default (native, v40) hinting in box and, within the tolerance, coverage.
-    use iso_fortran_env, only: int8, int64
+    use iso_fortran_env, only: int8, int64, dp => real64
     use fortfont
     use font_maker, only: outline_font, bitmap_font, colour_font, CHARS
     use freetype_reference
@@ -55,6 +55,7 @@ program test_fortfont
     call compare_bitmaps("bitmap font 16 px", bitmap_font(16), 16)
     call compare_bitmaps("bitmap font with empty glyf, 11 px", bitmap_font(11, .true.), 11)
     call compare_colour("colour font 20 px", colour_font(20), 20)
+    call check_shrunk_colour()
     found_system = 0
     do k = 1, size(SYSTEM_FONTS)
         inquire (file=trim(SYSTEM_FONTS(k)), exist=exists)
@@ -373,6 +374,36 @@ contains
         end do
         call check(worst <= 1, name // ": pixels within 1 of FreeType")
     end subroutine compare_colour
+
+    subroutine check_shrunk_colour()
+        !! A colour picture drawn smaller keeps its area and its middle, both
+        !! in units of the size: nothing is cut off or moved to whole pixels.
+        type(font_t) :: font
+        type(glyph_t) :: g
+        real(dp) :: full(3), small(3)
+        integer :: k
+        do k = 1, size(CHARS)
+            call check(font_open(font, colour_font(20), 20) .and. font_glyph(font, CHARS(k), g), &
+                "colour glyph at its size")
+            full = middle(g) / [20.0_dp**2, 20.0_dp, 20.0_dp]
+            call font_set_char_size(font, 64 * 13 + 21)
+            call check(font_glyph(font, CHARS(k), g), "colour glyph drawn smaller")
+            small = middle(g) / [(13 + 21 / 64.0_dp)**2, 13 + 21 / 64.0_dp, 13 + 21 / 64.0_dp]
+            ! The coverage of each pixel is rounded to 1/255, sizes to 1/65536.
+            call check(all(abs(small - full) < 2.0e-3_dp), "area and middle of the smaller " // str(CHARS(k)))
+        end do
+    end subroutine check_shrunk_colour
+
+    function middle(g) result(m)
+        !! Covered area, and the centre of it from the origin, in pixels.
+        type(glyph_t), intent(in) :: g
+        real(dp) :: m(3), a(g%width, g%height)
+        integer :: i
+        a = real(u8(g%rgba(4, :, :)), dp) / 255
+        m(1) = sum(a)
+        m(2) = g%left + sum(matmul([(i - 0.5_dp, i=1, g%width)], a)) / m(1)
+        m(3) = g%top - sum(matmul(a, [(i - 0.5_dp, i=1, g%height)])) / m(1)
+    end function middle
 
     subroutine compare_real_bitmaps(path)
         !! Every printable ASCII and Latin-1 glyph of a bitmap font file.

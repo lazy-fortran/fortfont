@@ -77,6 +77,8 @@ program test_find
     call check(ends_with(path, "/display.ttf"), "family found by its legacy name")
     call font_find("Maker Outline", "", 0, path, face)
     call check(ends_with(path, "/outline.ttf"), "own family before a typographic family")
+    call font_find("* outline", "", 0, path, face, matched)
+    call check(matched == "Maker Outline", "family found by the end of its name")
     call font_find("Maker Bitmap", "Regular", 20, path, face)
     call check(ends_with(path, "/bitmap20.otb"), "bitmap font with an empty glyf table at its size")
     call font_find("Maker Bitmap", "Regular", 0, path, face)
