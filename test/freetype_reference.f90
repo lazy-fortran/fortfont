@@ -7,7 +7,8 @@ module freetype_reference
     implicit none
     private
     public :: freetype_open, ft_face_t, ft_face_open, ft_set_size, ft_load, ft_glyph_t, &
-        ft_metrics, ft_units, ft_kerning, ft_kerning_units, ft_fast_advance
+        ft_metrics, ft_units, ft_kerning, ft_kerning_units, ft_fast_advance, &
+        ft_load_styled
 
     integer(c_int32_t), parameter, public :: FT_LOAD_DEFAULT = 0, FT_LOAD_NO_HINTING = 2, &
         FT_LOAD_RENDER = 4, FT_LOAD_TARGET_LIGHT = 65536, FT_LOAD_COLOR = 1048576
@@ -68,6 +69,20 @@ module freetype_reference
             integer(c_int), value :: left, right, mode
             integer(c_long), intent(out) :: vec(2)
         end function
+        subroutine fn_embolden(slot) bind(C)
+            import :: c_ptr
+            type(c_ptr), value :: slot
+        end subroutine
+        subroutine fn_transform(outline, matrix) bind(C)
+            import :: c_ptr, c_long
+            type(c_ptr), value :: outline
+            integer(c_long), intent(in) :: matrix(4)
+        end subroutine
+        integer(c_int) function fn_render(slot, mode) bind(C)
+            import :: c_int, c_ptr
+            type(c_ptr), value :: slot
+            integer(c_int), value :: mode
+        end function
     end interface
 
     interface
@@ -92,6 +107,9 @@ module freetype_reference
     procedure(fn_char_index), pointer :: FT_Get_Char_Index => null()
     procedure(fn_get_kerning), pointer :: FT_Get_Kerning => null()
     procedure(fn_get_advance), pointer :: FT_Get_Advance => null()
+    procedure(fn_embolden), pointer :: FT_GlyphSlot_Embolden => null()
+    procedure(fn_transform), pointer :: FT_Outline_Transform => null()
+    procedure(fn_render), pointer :: FT_Render_Glyph => null()
 
 contains
 
@@ -109,6 +127,9 @@ contains
         call c_f_procpointer(dlsym(lib, "FT_Get_Char_Index" // c_null_char), FT_Get_Char_Index)
         call c_f_procpointer(dlsym(lib, "FT_Get_Kerning" // c_null_char), FT_Get_Kerning)
         call c_f_procpointer(dlsym(lib, "FT_Get_Advance" // c_null_char), FT_Get_Advance)
+        call c_f_procpointer(dlsym(lib, "FT_GlyphSlot_Embolden" // c_null_char), FT_GlyphSlot_Embolden)
+        call c_f_procpointer(dlsym(lib, "FT_Outline_Transform" // c_null_char), FT_Outline_Transform)
+        call c_f_procpointer(dlsym(lib, "FT_Render_Glyph" // c_null_char), FT_Render_Glyph)
         freetype_open = FT_Init_FreeType(library) == 0
     end function freetype_open
 
@@ -171,13 +192,40 @@ contains
         integer, intent(in) :: codepoint
         integer(c_int32_t), intent(in) :: flags
         type(ft_glyph_t), intent(out) :: g
-        type(c_ptr) :: slot, buffer
-        integer(int8), pointer :: rows(:)
-        integer :: pitch, x, y, byte, ch
+        ok = c_associated(f%face)
+        if (.not. ok) return
+        ok = FT_Load_Char(f%face, int(codepoint, c_long), flags) == 0
+        if (ok) call read_slot(f, g)
+    end function ft_load
+
+    logical function ft_load_styled(f, codepoint, flags, bold, italic, g) result(ok)
+        !! A glyph as cairo draws a face the family has not: slanted by 0.2,
+        !! then emboldened.
+        type(ft_face_t), intent(in) :: f
+        integer, intent(in) :: codepoint
+        integer(c_int32_t), intent(in) :: flags
+        logical, intent(in) :: bold, italic
+        type(ft_glyph_t), intent(out) :: g
+        type(c_ptr) :: slot
         ok = c_associated(f%face)
         if (.not. ok) return
         ok = FT_Load_Char(f%face, int(codepoint, c_long), flags) == 0
         if (.not. ok) return
+        slot = field_ptr(f%face, 152)
+        ! FT_GlyphSlotRec.outline is at offset 200.
+        if (italic) call FT_Outline_Transform(transfer(transfer(slot, 0_c_intptr_t) + 200, slot), &
+            [65536_c_long, 13107_c_long, 0_c_long, 65536_c_long])
+        if (bold) call FT_GlyphSlot_Embolden(slot)
+        ok = FT_Render_Glyph(slot, 0_c_int) == 0
+        if (ok) call read_slot(f, g)
+    end function ft_load_styled
+
+    subroutine read_slot(f, g)
+        type(ft_face_t), intent(in) :: f
+        type(ft_glyph_t), intent(inout) :: g
+        type(c_ptr) :: slot, buffer
+        integer(int8), pointer :: rows(:)
+        integer :: pitch, x, y, byte, ch
         slot = field_ptr(f%face, 152)
         g%advance26 = int(field_i64(slot, 128))
         ! FT_GlyphSlotRec.format (offset 144) is 'bits' only for a rendered glyph.
@@ -212,7 +260,7 @@ contains
                 end select
             end do
         end do
-    end function ft_load
+    end subroutine read_slot
 
     integer function ft_kerning(f, left, right) result(k26)
         !! Unfitted kerning (FT_KERNING_UNFITTED, the scaled value as HarfBuzz

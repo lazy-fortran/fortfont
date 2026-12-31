@@ -81,6 +81,19 @@ program test_fortfont
                 read_file(trim(OPTIONAL_HINTED_FONTS(k))), px, [(j, j = 32, 126)])
         end do
     end do
+    do k = 1, size(SYSTEM_FONTS)
+        inquire (file=trim(SYSTEM_FONTS(k)), exist=exists)
+        if (exists) call compare_styled(trim(SYSTEM_FONTS(k)), [(j, j = 33, 126), 228, 223, 8364])
+    end do
+    do k = 1, size(OPTIONAL_HINTED_FONTS)
+        inquire (file=trim(OPTIONAL_HINTED_FONTS(k)), exist=exists)
+        if (exists) call compare_styled(trim(OPTIONAL_HINTED_FONTS(k)), [(j, j = 33, 126)])
+    end do
+    do k = 1, size(OPTIONAL_CFF_FONTS)
+        inquire (file=trim(OPTIONAL_CFF_FONTS(k)), exist=exists)
+        if (exists) call compare_styled(trim(OPTIONAL_CFF_FONTS(k)), &
+            [(j, j = 33, 126), 228, 20013, 25991, 23435, 12354, 44032])
+    end do
     do k = 1, size(OPTIONAL_CFF_FONTS)
         inquire (file=trim(OPTIONAL_CFF_FONTS(k)), exist=exists)
         if (.not. exists) cycle
@@ -228,6 +241,52 @@ contains
                 str(codepoints(k)) // " differs by " // str(d))
         end do
     end subroutine compare_hinted
+
+    subroutine compare_styled(path, codepoints)
+        !! Bold, italic and both made from a regular font against FreeType's
+        !! emboldening and cairo's slant: the same box, coverage within the
+        !! tolerance.
+        character(*), intent(in) :: path
+        integer, intent(in) :: codepoints(:)
+        type(font_t) :: font
+        type(ft_face_t) :: face
+        type(glyph_t) :: g
+        type(ft_glyph_t) :: ref
+        integer(int8), allocatable :: data(:)
+        integer :: k, d, px, style, left, width
+        logical :: bold, italic
+        character(128) :: what
+        data = read_file(path)
+        call check(ft_face_open(face, data), path // ": FreeType opens")
+        do px = 12, 24, 4
+            call check(font_open(font, data, px), path // ": opens")
+            call font_set_hinting(font, .true.)
+            call check(ft_set_size(face, px), path // ": FreeType size")
+            do style = 1, 3
+                bold = style /= 2
+                italic = style /= 1
+                call font_set_style(font, bold, italic)
+                write (what, '(2a, i0, a, 2l2)') path, " at ", px, " px, bold and italic", bold, italic
+                do k = 1, size(codepoints)
+                    if (.not. ft_load_styled(face, codepoints(k), merge(FT_LOAD_DEFAULT, &
+                        FT_LOAD_NO_HINTING, font%hinted), bold, italic, ref)) cycle
+                    if (.not. font_glyph(font, codepoints(k), g)) cycle
+                    call check(g%width == ref%width .and. g%height == ref%height .and. &
+                        g%left == ref%left .and. g%top == ref%top, trim(what) // ": box of " // &
+                        str(codepoints(k)) // " is " // box(g%width, g%height, g%left, g%top) // &
+                        ", FreeType " // box(ref%width, ref%height, ref%left, ref%top))
+                    call font_glyph_box(font, codepoints(k), left, width)
+                    call check(left == g%left .and. width == g%width, trim(what) // &
+                        ": ink box of " // str(codepoints(k)))
+                    if (g%width /= ref%width .or. g%height /= ref%height .or. g%width == 0) cycle
+                    d = maxval(abs(u8(g%alpha) - u8(ref%pixels(1, :, :))))
+                    worst_coverage = max(worst_coverage, d)
+                    call check(d <= COVERAGE_TOLERANCE, trim(what) // ": coverage of " // &
+                        str(codepoints(k)) // " differs by " // str(d))
+                end do
+            end do
+        end do
+    end subroutine compare_styled
 
     subroutine compare_bitmaps(name, data, px)
         character(*), intent(in) :: name

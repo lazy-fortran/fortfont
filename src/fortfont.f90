@@ -9,6 +9,7 @@ module fortfont
     use fortfont_tt_outlines, only: tt_vertex_t, tt_get_glyph_shape
     use fortfont_cff, only: cff_t, cff_open, cff_glyph_shape
     use fortfont_tt_hint, only: hinter_t, hinter_setup, hinter_size, hinter_glyph
+    use fortfont_style, only: style_outline, style_bitmap
     use fortfont_tt_curves, only: tt_point_t, tt_flatten_curves
     use fortfont_tt_rasterizer, only: tt_rasterize
     use fortfont_tt_binary, only: tt_byte, tt_short, tt_ushort
@@ -20,6 +21,7 @@ module fortfont
     implicit none
     private
     public :: font_t, glyph_t, font_open, font_open_file, font_set_size, font_set_hinting, &
+        font_set_style, &
         font_has, &
         font_glyph, font_advance, font_advance26, font_glyph_box, font_kerning, font_kerning_units, &
         font_faces_in_file
@@ -47,6 +49,8 @@ module fortfont
         integer(int64) :: x_scale = 0, y_scale = 0 ! 16.16, as FreeType's size metrics
         !! The font's own hinting instructions run (font_set_hinting).
         logical :: hinted = .false.
+        !! Glyphs made heavier or slanted (font_set_style).
+        logical :: embolden = .false., slant = .false.
         type(hinter_t) :: hinter
         type(cff_t) :: cff        ! OpenType fonts with CFF outlines
     end type font_t
@@ -99,6 +103,16 @@ contains
         call hinter_size(font%hinter, font%size, font%y_scale)
         font%hinted = font%hinter%sized
     end subroutine font_set_hinting
+
+    subroutine font_set_style(font, bold, italic)
+        !! Bold or italic glyphs from a font of another face: what the font has
+        !! not itself is made up, the weight below semibold and the slant.
+        !! Advances stay those of the font.
+        type(font_t), intent(inout) :: font
+        logical, intent(in) :: bold, italic
+        font%embolden = bold .and. font%sfnt%weight < 600
+        font%slant = italic .and. .not. font%sfnt%italic
+    end subroutine font_set_style
 
     subroutine font_set_size(font, pixels)
         !! Pixels per em. A bitmap-only font takes its nearest strike; an outline
@@ -206,9 +220,16 @@ contains
         integer, intent(out) :: left, width
         type(tt_vertex_t), allocatable :: v(:)
         type(sbit_t) :: sbit
+        type(glyph_t) :: glyph
         integer :: g, nv, k, minx, maxx
         left = 0
         width = 0
+        if (font%embolden .or. font%slant) then
+            if (font_glyph(font, codepoint, glyph)) continue ! else the box of .notdef
+            left = glyph%left
+            width = glyph%width
+            return
+        end if
         g = sfnt_glyph(font%sfnt, codepoint)
         if (font%strike > 0) then
             if (sfnt_bitmap(font%sfnt, font%sfnt%strikes(font%strike), g, sbit)) then
@@ -425,6 +446,11 @@ contains
             else
                 allocate (glyph%alpha(0, 0))
             end if
+            if (font%embolden .or. font%slant) then
+                call style_bitmap(glyph%alpha, glyph%left, glyph%top, font%size, font%embolden, &
+                    font%slant)
+                glyph%width = size(glyph%alpha, 1)
+            end if
             return
         end if
         call png_decode(sbit%png, img, status)
@@ -477,6 +503,8 @@ contains
         end if
         allocate (glyph%alpha(0, 0))
         if (nv <= 0) return
+        if (font%embolden .or. font%slant) call style_outline(v, nv, &
+            mul_fix(int(font%sfnt%units_per_em, int64), font%y_scale), font%embolden, font%slant)
         ! The control box: on-curve points and the control points of curves.
         minx = huge(1)
         maxx = -huge(1)
