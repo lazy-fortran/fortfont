@@ -62,7 +62,7 @@ module fortfont_tt_hint
         type(fdef_t), allocatable :: fdefs(:), idefs(:)
         type(zone_t) :: twilight
         type(gstate_t) :: gs
-        integer(int8), allocatable :: data(:)
+        integer(int8), pointer, contiguous :: data(:) => null() ! the font's
         integer :: loca = 0, glyf = 0, loc_format = 0, num_glyphs = 0, hmtx = 0, num_hmetrics = 0
         integer :: ascender = 0, descender = 0
         !! maxp's largest glyph program and the gasp ranges, which decide the
@@ -103,11 +103,11 @@ contains
             num_hmetrics, ascender, descender)
         !! The font's programs and tables; hinter_size runs fpgm and prep.
         type(hinter_t), intent(out) :: h
-        integer(int8), intent(in) :: data(:)
+        integer(int8), pointer, contiguous, intent(in) :: data(:)
         integer, intent(in) :: start, loca, glyf, loc_format, num_glyphs, hmtx, num_hmetrics
         integer, intent(in) :: ascender, descender
         integer :: off, n, k, maxp
-        h%data = data
+        h%data => data
         h%loca = loca
         h%glyf = glyf
         h%loc_format = loc_format

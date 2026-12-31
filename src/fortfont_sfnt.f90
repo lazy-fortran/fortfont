@@ -28,7 +28,7 @@ module fortfont_sfnt
     end type sbit_t
 
     type :: sfnt_t
-        integer(int8), allocatable :: data(:)
+        integer(int8), pointer, contiguous :: data(:) => null() ! of fortfont_files, never freed
         integer :: start = 0, cmap = 0, head = 0, hhea = 0, hmtx = 0, loca = 0, glyf = 0
         integer :: maxp = 0, os2 = 0, name = 0, kern = 0, ebdt = 0, cbdt = 0, cff = 0
         integer :: math = 0 ! the MATH table, 0 without
@@ -77,15 +77,15 @@ contains
     end function sfnt_faces
 
     logical function sfnt_open(font, data, face) result(ok)
-        !! The face-th font (from 0) of a font file held in `data`.
+        !! The face-th font (from 0) of a font file held in `data`, which stays.
         type(sfnt_t), intent(out) :: font
-        integer(int8), intent(in) :: data(:)
+        integer(int8), pointer, contiguous, intent(in) :: data(:)
         integer, intent(in), optional :: face
         integer :: index, k, enc, n, fmt, platform, encoding, off, flags, symbol_map
         ok = .false.
         index = 0
         if (present(face)) index = face
-        font%data = data
+        font%data => data
         if (size(data) < 12) return
         if (tt_tag_match(data, 0, "ttcf")) then
             if (index >= tt_ulong(data, 8)) return
