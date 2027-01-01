@@ -7,7 +7,7 @@ program test_find
     use iso_fortran_env, only: int8
     use fortstd_status, only: status_t
     use fortstd_system, only: folder_create, folder_remove_tree
-    use fortfont_find, only: font_find, font_index_rebuild, font_substitutes, font_find_office
+    use fortfont_find, only: font_find, font_index_rebuild, font_index_refresh, font_substitutes, font_find_office
     use font_maker, only: outline_font, bitmap_font, colour_font
     implicit none
     interface
@@ -54,7 +54,8 @@ program test_find
         [character(16) :: "Caladea", "Italic"], italic=.true.))
     ! A cache with a whole line and one that was cut off.
     open (newunit=u, file=root // "/cache/fortfont-index.txt", status="replace")
-    write (u, '(a)') "fortfont-index 4"
+    write (u, '(a)') "fortfont-index 5"
+    write (u, '(a)') "key of other folders"
     call note(root // "/data/fonts/carlito.ttf", "Noted" // tab // "Regular" // tab // "Noted" // tab)
     call note(root // "/data/fonts/outline.ttf", "Mak")
     close (u)
@@ -123,11 +124,35 @@ program test_find
     call font_find("Maker Outline", "", 0, path, face)
     call check(ends_with(path, "/outline.ttf"), "old fonts still found")
 
+    ! Without a change only the folders are looked at: what stands in a file
+    ! that was overwritten in its place is not noticed, a new file is.
+    call overwrite(root // "/data/fonts/colour.ttf")
+    call font_index_refresh()
+    call font_find("Maker Colour", "", 0, path, face)
+    call check(ends_with(path, "/colour.ttf"), "no file is read while the folders are as before")
+    call write_file(root // "/data/fonts/sub/later.ttf", outline_font(1000, "Maker Later"))
+    call font_index_refresh()
+    call font_find("Maker Later", "", 0, path, face)
+    call check(ends_with(path, "/later.ttf"), "a font that appears in a folder below is found")
+    call font_find("Maker Colour", "", 0, path, face)
+    call check(len(path) == 0, "then the overwritten one is read as well")
+
     call folder_remove_tree(root, status)
     write (*, '(a, i0, a, i0, a)') "find: ", checked, " checks, ", failures, " failures"
     if (failures > 0) error stop 1
 
 contains
+
+    subroutine overwrite(name)
+        character(*), intent(in) :: name
+        integer :: u
+        open (newunit=u, file=name, status="old", access="stream", form="unformatted", action="readwrite")
+        write (u, pos=1) "no font"
+        close (u, status="keep")
+        open (newunit=u, file=name, status="old", access="stream", form="unformatted", position="append")
+        write (u) "longer than before"
+        close (u)
+    end subroutine overwrite
 
     subroutine note(font, names)
         character(*), intent(in) :: font, names
