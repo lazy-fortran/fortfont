@@ -764,82 +764,96 @@ contains
     end function cache_path
 
     subroutine read_cache(entries, folders)
+        !! Every start of a program that shows text reads this, so each byte is
+        !! looked at once and only what stays is copied.
         type(font_entry_t), allocatable, intent(out) :: entries(:)
         type(folders_t), intent(out) :: folders
-        type(font_entry_t) :: e
-        type(font_entry_t), allocatable :: read(:), more(:)
+        type(font_entry_t), allocatable :: read(:)
         type(status_t) :: status
-        character(len=:), allocatable :: text, rest, field
-        integer :: count, at, ending, k, n
+        character(len=:), allocatable :: text
+        integer, parameter :: FIELDS = 10
+        integer :: first(FIELDS), last(FIELDS), count, at, k, n, f
         logical :: ok
-        allocate (entries(0), read(256))
-        count = 0
-        at = 1
+        integer(int64) :: time
+        allocate (entries(0))
         call file_read_all(cache_path(), text, status)
         if (.not. status%ok()) return
-        if (next_line() /= CACHE_VERSION) return
-        folders%key = next_line()
-        do while (at <= len(text))
-            ending = index(text(at:), achar(9))
-            if (ending == 0) exit
-            if (text(at:at + ending - 2) /= "folder") exit
-            ! folder TAB path TAB time
-            rest = next_line()
-            field = next_field(rest)
-            field = next_field(rest)
-            call note_folder(folders, field, number(rest, ok))
-            if (.not. ok) folders%time(folders%n) = 0
+        at = 1
+        call next_line()
+        if (text(first(1):last(1)) /= CACHE_VERSION) return
+        n = 1
+        do k = at, len(text)
+            if (text(k:k) == new_line("a")) n = n + 1
         end do
+        allocate (read(n))
+        call next_line()
+        folders%key = text(first(1):at - 2)
+        count = 0
         do while (at <= len(text))
-            ! path TAB face TAB size TAB weight TAB italic TAB outlines TAB family TAB style
-            ! TAB legacy TAB ppems
-            rest = next_line()
-            ok = has_all_fields(rest)
-            if (ok) call read_entry()
-            if (.not. ok) then
-                folders%n = 0 ! cut off: the font is read again
+            call next_line()
+            if (count == 0 .and. f == 3 .and. text(first(1):last(1)) == "folder") then
+                ! folder TAB path TAB time
+                time = number(text(first(3):last(3)), ok)
+                call note_folder(folders, text(first(2):last(2)), time)
+                if (.not. ok) folders%time(folders%n) = 0
                 cycle
             end if
-            if (count == size(read)) then
-                allocate (more(2 * count))
-                more(:count) = read
-                call move_alloc(more, read)
+            ok = f == FIELDS
+            if (ok) call read_entry(read(count + 1))
+            if (ok) then
+                count = count + 1
+            else
+                folders%n = 0 ! cut off: the font is read again
             end if
-            count = count + 1
-            read(count) = e
         end do
-        entries = read(1:count)
+        entries = read(:count)
     contains
-        function next_line() result(line)
-            character(len=:), allocatable :: line
-            integer :: n
-            n = index(text(at:), new_line("a")) - 1
-            if (n < 0) n = len(text) - at + 1
-            line = text(at:at + n - 1)
-            at = at + n + 1
-        end function next_line
+        subroutine next_line()
+            !! Where the fields of the next line are. f counts all of them, also
+            !! those beyond the last that has a place.
+            integer :: k
+            f = 1
+            first(1) = at
+            do k = at, len(text)
+                if (text(k:k) > achar(10)) cycle
+                if (text(k:k) == new_line("a")) exit
+                if (text(k:k) /= achar(9)) cycle
+                if (f <= FIELDS) last(f) = k - 1
+                f = f + 1
+                if (f <= FIELDS) first(f) = k + 1
+            end do
+            if (f <= FIELDS) last(f) = k - 1
+            at = k + 1
+        end subroutine next_line
 
-        subroutine read_entry()
+        subroutine read_entry(e)
+            ! path TAB face TAB size TAB weight TAB italic TAB outlines TAB family TAB style
+            ! TAB legacy TAB ppems
+            type(font_entry_t), intent(inout) :: e
             integer(int64) :: f(5)
             logical :: is_number(5)
-            e%path = next_field(rest)
+            integer :: k, n, from
             do k = 1, 5
-                f(k) = number(next_field(rest), is_number(k))
+                f(k) = number(text(first(k + 1):last(k + 1)), is_number(k))
             end do
             ok = all(is_number)
+            if (.not. ok) return
+            e%path = text(first(1):last(1))
             e%face = int(f(1))
             e%size = int(f(2))
             e%weight = int(f(3))
             e%italic = f(4) /= 0
             e%outlines = f(5) /= 0
-            e%family = next_field(rest)
-            e%style = next_field(rest)
-            e%legacy = next_field(rest)
-            n = count_commas(rest)
+            e%family = text(first(7):last(7))
+            e%style = text(first(8):last(8))
+            e%legacy = text(first(9):last(9))
             if (allocated(e%ppems)) deallocate (e%ppems)
+            n = count_commas(text(first(10):last(10)))
             allocate (e%ppems(n))
+            from = first(10)
             do k = 1, n
-                e%ppems(k) = int(number(next_field(rest, ","), is_number(1)))
+                e%ppems(k) = int(number(text(from:from + index(text(from:last(10)), ",") - 2), is_number(1)))
+                from = from + index(text(from:last(10)), ",")
             end do
         end subroutine read_entry
     end subroutine read_cache
@@ -892,30 +906,6 @@ contains
         ! In one step, as other programs may read or write it now.
         call file_write_all(path, text, status)
     end subroutine write_cache
-
-    pure logical function has_all_fields(line)
-        character(*), intent(in) :: line
-        integer :: k
-        has_all_fields = count([(line(k:k) == achar(9), k=1, len(line))]) == 9
-    end function has_all_fields
-
-    function next_field(rest, sep) result(field)
-        character(len=:), allocatable, intent(inout) :: rest
-        character, intent(in), optional :: sep
-        character(len=:), allocatable :: field
-        character :: s
-        integer :: k
-        s = achar(9)
-        if (present(sep)) s = sep
-        k = index(rest, s)
-        if (k == 0) then
-            field = rest
-            rest = ""
-        else
-            field = rest(:k - 1)
-            rest = rest(k + 1:)
-        end if
-    end function next_field
 
     pure integer function count_commas(s)
         character(*), intent(in) :: s
