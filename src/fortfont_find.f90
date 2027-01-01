@@ -2,17 +2,20 @@ module fortfont_find
     !! Installed fonts without fontconfig: the font folders (or those named in
     !! FORTFONT_PATH, separated by ':') are scanned once,
     !! only the headers of each file are read (table directory, name, OS/2 and
-    !! bitmap strike sizes), and the result is kept in a cache file that is
-    !! refreshed for files whose size changed or that appeared.
+    !! bitmap strike sizes), and the result is kept in a cache file. As long as
+    !! no folder has changed since, only the folders are looked at, not the
+    !! files. Else the cache is refreshed for files that appeared or whose size
+    !! changed. A file that is overwritten in its place leaves its folder as it
+    !! is and needs font_index_rebuild.
     use iso_fortran_env, only: int8, int64
     use fortstd_status, only: status_t
     use fortstd_string, only: string_list_t
     use fortstd_system, only: folder_create, folder_list, system_name, KIND_FOLDER, KIND_LINK, file_t, &
-        file_info_t, file_info, file_open, file_close, file_write_all, OPEN_READ
+        file_info_t, file_info, file_open, file_close, file_write_all, OPEN_READ, file_read_all
     use fortfont_files, only: read_bytes
     implicit none
     private
-    public :: font_entry_t, font_find, font_index, font_index_rebuild, font_substitutes, font_find_office
+    public :: font_entry_t, font_find, font_index, font_index_rebuild, font_index_refresh, font_substitutes, font_find_office
 
     type :: font_entry_t
         ! `family` is the typographic family (name 16, else 1), `legacy` the
@@ -27,6 +30,15 @@ module fortfont_find
         logical :: outlines = .true.
     end type font_entry_t
 
+    type :: folders_t
+        !! What was looked through, and when each folder had changed last.
+        character(len=:), allocatable :: key ! the settings that name the folders
+        integer :: n = 0
+        character(len=1024), allocatable :: path(:)
+        integer(int64), allocatable :: time(:) ! ABSENT: there is no such folder
+    end type folders_t
+    integer(int64), parameter :: ABSENT = -1
+
     type(font_entry_t), allocatable, save :: fonts(:)
     logical, save :: loaded = .false.
 
@@ -38,7 +50,7 @@ module fortfont_find
     end type answer_t
     type(answer_t), allocatable, save :: answers(:)
     integer, save :: n_answers = 0
-    character(*), parameter :: CACHE_VERSION = "fortfont-index 4"
+    character(*), parameter :: CACHE_VERSION = "fortfont-index 5"
 
 contains
 
@@ -328,11 +340,18 @@ contains
         character(len=:), allocatable :: files(:)
         integer, allocatable :: sizes(:), slot(:), next(:)
         type(font_entry_t), allocatable :: cached(:), fresh(:)
+        type(folders_t) :: known, folders
         integer :: k, j, h, nslots, n
-        logical :: hit, is_new
+        logical :: hit
         if (loaded) return
-        call list_font_files(files, sizes)
-        call read_cache(cached)
+        call read_cache(cached, known)
+        if (is_current(known)) then
+            if (allocated(fonts)) deallocate (fonts)
+            call move_alloc(cached, fonts)
+            loaded = .true.
+            return
+        end if
+        call list_font_files(files, sizes, folders)
         ! Cached entries chained by a hash of their path (several faces share one).
         nslots = 2 * size(cached) + 1
         allocate (slot(0:nslots - 1), next(size(cached)))
@@ -344,7 +363,6 @@ contains
         end do
         allocate (fresh(4 * size(files) + 16))
         n = 0
-        is_new = .false.
         do k = 1, size(files)
             hit = .false.
             j = slot(modulo(hash(trim(files(k))), nslots))
@@ -357,12 +375,11 @@ contains
             end do
             if (hit) cycle
             call read_font_headers(trim(files(k)), sizes(k), fresh, n)
-            is_new = .true.
         end do
         if (allocated(fonts)) deallocate (fonts)
         allocate (fonts(n))
         fonts = fresh(1:n)
-        if (is_new .or. n /= size(cached)) call write_cache(fonts)
+        call write_cache(fonts, folders)
         loaded = .true.
     contains
         subroutine push(e)
@@ -390,16 +407,75 @@ contains
         call font_index()
     end subroutine font_index_rebuild
 
+    subroutine font_index_refresh()
+        !! For a program that runs while fonts are installed or removed.
+        loaded = .false.
+        n_answers = 0
+        call font_index()
+    end subroutine font_index_refresh
+
     ! --- folders ------------------------------------------------------------
 
-    subroutine list_font_files(files, sizes)
+    function settings_key() result(key)
+        !! All that decides which folders are looked through.
+        character(len=:), allocatable :: key
+        key = env("FORTFONT_PATH") // "|" // env("HOME") // "|" // env("USERPROFILE") // "|" // &
+            env("XDG_DATA_HOME") // "|" // env("WINDIR") // "|" // env("LOCALAPPDATA") // "|" // &
+            env("ProgramFiles") // "|" // env("ProgramFiles(x86)")
+    end function settings_key
+
+    integer(int64) function folder_time(path) result(time)
+        !! 0: the system does not say.
+        character(*), intent(in) :: path
+        type(file_info_t) :: info
+        type(status_t) :: status
+        call file_info(path, info, status)
+        time = ABSENT
+        if (status%ok()) time = max(0_int64, info%modified)
+    end function folder_time
+
+    logical function is_current(known)
+        type(folders_t), intent(in) :: known
+        integer :: k
+        is_current = .false.
+        if (known%n == 0) return
+        if (known%key /= settings_key()) return
+        do k = 1, known%n
+            if (known%time(k) == 0) return
+            if (folder_time(trim(known%path(k))) /= known%time(k)) return
+        end do
+        is_current = .true.
+    end function is_current
+
+    subroutine note_folder(folders, path, time)
+        type(folders_t), intent(inout) :: folders
+        character(*), intent(in) :: path
+        integer(int64), intent(in) :: time
+        character(len=1024), allocatable :: paths(:)
+        integer(int64), allocatable :: times(:)
+        if (.not. allocated(folders%path)) allocate (folders%path(64), folders%time(64))
+        if (folders%n == size(folders%path)) then
+            allocate (paths(2 * folders%n), times(2 * folders%n))
+            paths(:folders%n) = folders%path
+            times(:folders%n) = folders%time
+            call move_alloc(paths, folders%path)
+            call move_alloc(times, folders%time)
+        end if
+        folders%n = folders%n + 1
+        folders%path(folders%n) = path
+        folders%time(folders%n) = merge(time, 0_int64, len(path) <= 1024)
+    end subroutine note_folder
+
+    subroutine list_font_files(files, sizes, folders)
         character(len=:), allocatable, intent(out) :: files(:)
         integer, allocatable, intent(out) :: sizes(:)
+        type(folders_t), intent(out) :: folders
         character(len=1024), allocatable :: found(:)
         integer :: n, m, k
         character(len=:), allocatable :: home, data, paths
         allocate (found(256))
         n = 0
+        folders%key = settings_key()
         ! FORTFONT_PATH (folders separated by ':') replaces the default folders.
         paths = env("FORTFONT_PATH")
         if (len(paths) > 0) then
@@ -474,6 +550,7 @@ contains
             character(len=:), allocatable :: full
             integer :: k
             if (depth > 8) return
+            call note_folder(folders, dir, folder_time(dir)) ! before looking, so that no change is missed
             call folder_list(dir, names, kinds, status)
             if (.not. status%ok()) return
             do k = 1, names%n
@@ -686,41 +763,73 @@ contains
         p = base // "/fortfont-index.txt"
     end function cache_path
 
-    subroutine read_cache(entries)
+    subroutine read_cache(entries, folders)
         type(font_entry_t), allocatable, intent(out) :: entries(:)
-        character(len=4096) :: line
-        integer :: u, ios, f(7), k, n
+        type(folders_t), intent(out) :: folders
         type(font_entry_t) :: e
-        type(font_entry_t), allocatable :: all(:)
-        character(len=:), allocatable :: rest, field
-        integer :: count
-        allocate (entries(0), all(256))
+        type(font_entry_t), allocatable :: read(:), more(:)
+        type(status_t) :: status
+        character(len=:), allocatable :: text, rest, field
+        integer :: count, at, ending, k, n
+        logical :: ok
+        allocate (entries(0), read(256))
         count = 0
-        open (newunit=u, file=cache_path(), status="old", action="read", iostat=ios)
-        if (ios /= 0) return
-        read (u, '(a)', iostat=ios) line
-        if (ios /= 0 .or. trim(line) /= CACHE_VERSION) then
-            close (u)
-            return
-        end if
-        do
-            read (u, '(a)', iostat=ios) line
-            if (ios /= 0) exit
+        at = 1
+        call file_read_all(cache_path(), text, status)
+        if (.not. status%ok()) return
+        if (next_line() /= CACHE_VERSION) return
+        folders%key = next_line()
+        do while (at <= len(text))
+            ending = index(text(at:), achar(9))
+            if (ending == 0) exit
+            if (text(at:at + ending - 2) /= "folder") exit
+            ! folder TAB path TAB time
+            rest = next_line()
+            field = next_field(rest)
+            field = next_field(rest)
+            call note_folder(folders, field, number(rest, ok))
+            if (.not. ok) folders%time(folders%n) = 0
+        end do
+        do while (at <= len(text))
             ! path TAB face TAB size TAB weight TAB italic TAB outlines TAB family TAB style
             ! TAB legacy TAB ppems
-            rest = trim(line)
-            if (.not. has_all_fields(rest)) cycle ! cut off: the font is read again
+            rest = next_line()
+            ok = has_all_fields(rest)
+            if (ok) call read_entry()
+            if (.not. ok) then
+                folders%n = 0 ! cut off: the font is read again
+                cycle
+            end if
+            if (count == size(read)) then
+                allocate (more(2 * count))
+                more(:count) = read
+                call move_alloc(more, read)
+            end if
+            count = count + 1
+            read(count) = e
+        end do
+        entries = read(1:count)
+    contains
+        function next_line() result(line)
+            character(len=:), allocatable :: line
+            integer :: n
+            n = index(text(at:), new_line("a")) - 1
+            if (n < 0) n = len(text) - at + 1
+            line = text(at:at + n - 1)
+            at = at + n + 1
+        end function next_line
+
+        subroutine read_entry()
+            integer(int64) :: f(5)
+            logical :: is_number(5)
             e%path = next_field(rest)
-            ios = 0
             do k = 1, 5
-                field = next_field(rest)
-                read (field, *, iostat=ios) f(k)
-                if (ios /= 0) exit
+                f(k) = number(next_field(rest), is_number(k))
             end do
-            if (ios /= 0) cycle
-            e%face = f(1)
-            e%size = f(2)
-            e%weight = f(3)
+            ok = all(is_number)
+            e%face = int(f(1))
+            e%size = int(f(2))
+            e%weight = int(f(3))
             e%italic = f(4) /= 0
             e%outlines = f(5) /= 0
             e%family = next_field(rest)
@@ -730,28 +839,43 @@ contains
             if (allocated(e%ppems)) deallocate (e%ppems)
             allocate (e%ppems(n))
             do k = 1, n
-                field = next_field(rest, ",")
-                read (field, *, iostat=ios) e%ppems(k)
+                e%ppems(k) = int(number(next_field(rest, ","), is_number(1)))
             end do
-            if (count == size(all)) all = [all, all]
-            count = count + 1
-            all(count) = e
-        end do
-        close (u)
-        entries = all(1:count)
+        end subroutine read_entry
     end subroutine read_cache
 
-    subroutine write_cache(entries)
+    integer(int64) function number(text, ok)
+        character(*), intent(in) :: text
+        logical, intent(out) :: ok
+        integer :: k, first
+        number = 0
+        first = 1
+        if (len(text) > 1) first = merge(2, 1, text(1:1) == "-")
+        ok = len(text) >= first .and. len(text) < 20
+        do k = first, len(text)
+            if (.not. ok) return
+            ok = text(k:k) >= "0" .and. text(k:k) <= "9"
+            if (ok) number = 10 * number + ichar(text(k:k)) - ichar("0")
+        end do
+        if (first == 2) number = -number
+    end function number
+
+    subroutine write_cache(entries, folders)
         type(font_entry_t), intent(in) :: entries(:)
+        type(folders_t), intent(in) :: folders
         integer :: k, j
         character(len=:), allocatable :: path, line, dir, text
         type(status_t) :: status
-        character(len=16) :: num
+        character(len=20) :: num
         path = cache_path()
         dir = path(:index(path, "/", back=.true.) - 1)
         call folder_create(dir, status, permissions=int(o"755"), parents=.true.)
         if (.not. status%ok()) return
-        text = CACHE_VERSION // new_line("a")
+        text = CACHE_VERSION // new_line("a") // folders%key // new_line("a")
+        do k = 1, folders%n
+            write (num, '(i0)') folders%time(k)
+            text = text // "folder" // achar(9) // trim(folders%path(k)) // achar(9) // trim(num) // new_line("a")
+        end do
         do k = 1, size(entries)
             associate (e => entries(k))
                 line = e%path // achar(9) // itoa(e%face) // achar(9) // itoa(e%size) // &
